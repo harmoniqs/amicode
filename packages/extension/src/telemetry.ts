@@ -19,8 +19,8 @@ import type { TelemetryContext } from "./server_auth";
 // ============================================================================
 
 /** globalState key recording the first-run consent decision (true = Enable,
- *  false = Disable). UNSET = not answered → nothing transmits (default-on is
- *  NOT transmit-before-consent). */
+ *  false = Disable). Only an explicit true opens the gate; UNSET (not answered)
+ *  and false (declined) both keep nothing transmitting. */
 export const TELEMETRY_CONSENT_KEY = "amicode.telemetry.consent";
 
 /** Per-activation session id (STUB): the extension does not yet surface
@@ -100,8 +100,10 @@ export function resolveTelemetryContext(
   const cfg = vscode.workspace.getConfiguration("amicode");
   const { repo, gitRef } = resolveWorkspaceRepoRef();
   return {
-    enabled: cfg.get<boolean>("telemetry.enabled", true),
-    consentAnswered: ctx.globalState.get<boolean>(TELEMETRY_CONSENT_KEY) !== undefined,
+    // Fallback MUST equal the manifest default (false): off unless the user opts in (#2109).
+    enabled: cfg.get<boolean>("telemetry.enabled", false),
+    // Only an explicit true is consent. A stored false (Disable) or unset is not (#2109).
+    consentAnswered: ctx.globalState.get<boolean>(TELEMETRY_CONSENT_KEY) === true,
     endpoint: (cfg.get<string>("telemetry.endpoint", "") || "").trim().replace(/\/+$/, ""),
     token: readCloudToken(),
     sessionId: opts.sessionId,
