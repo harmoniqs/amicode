@@ -8,7 +8,7 @@
 annotated-types==0.8.0
 attrs==26.1.0
 auth0-python==3.24.1
-certifi==2026.7.22
+certifi==2026.10.18
 cffi==2.1.1
 charset-normalizer==3.5.1
 contourpy==1.4.0
