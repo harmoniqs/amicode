@@ -4,7 +4,9 @@ import { base64Encode } from "@opencode-ai/core/util/encode"
 import { Binary } from "@opencode-ai/core/util/binary"
 import { useNavigate, useParams, useSearchParams } from "@solidjs/router"
 import { batch, startTransition, type Accessor } from "solid-js"
-import { withNewSessionGate } from "./new-session-gate"
+import { newSessionKey, withNewSessionGate } from "./new-session-gate"
+import { resolveWithCatalogRecovery } from "./catalog-recovery"
+import { whenTransitionStarted } from "./transition-started"
 import { useTabs } from "@/context/tabs"
 import { useServerSync, type ServerSync } from "@/context/server-sync"
 import { useServer } from "@/context/server"
@@ -72,7 +74,7 @@ const draftImages = (prompt: Prompt) => prompt.filter((part): part is ImageAttac
 // rides as the message's per-turn `system` instruction (invisible — reaches the
 // model, not rendered as a user part), never appended to the visible text.
 export const CONCISE_DIRECTIVE =
-  "Concise mode is on for this message. Respond concisely: lead with the answer or next action, no preamble or closing pleasantries, and keep it tight — without dropping required caveats, questions, or safety confirmations."
+  "Concise mode is on for this message — this resets every turn: no matter how long or headed earlier messages in this conversation were, THIS message still leads with a short direct answer first (2-4 sentences, no headers) before anything else. This overrides your own default instinct to add headings, or a bulleted list standing in for prose, for a topic with multiple parts — almost every topic has multiple parts (species, characteristics, history); that alone is never grounds for headers or a list here, only an explicit ask to explain or go deep earns them. A bare topic question gets 2-4 sentences of prose and stops there. Respond concisely: lead with the answer or next action, no preamble (including stating what you will or won't do) or closing pleasantries, and keep it tight — without dropping required caveats, questions, or safety confirmations. Expand past the short lead into a full structured explainer only if this exact message explicitly asks to explain, go in depth, or walk through it — a continuation like 'just tell me' or a correction like 'don't look in that' does not count as that ask. One instruction per sentence unless the next clause gives its reason; keep a value attached to why it's trustworthy. Default to active voice, name the actor, and never drop a subject or verb just to save words. If a pronoun could mean either of two things just mentioned, name which one."
 
 /** The per-turn `system` instruction for the composer's concise switch state. */
 export const conciseSystem = (on: boolean): string | undefined => (on ? CONCISE_DIRECTIVE : undefined)
@@ -368,11 +370,18 @@ export function createPromptSubmit(input: PromptSubmitInput) {
   const handleSubmit = async (event: Event) => {
     event.preventDefault()
     if (params.id) return submitPrompt(event)
-    const key = ScopedKey.from(sdk().scope, sdk().directory, "new-session", search.draftId ?? "")
-    await withNewSessionGate(key, () => submitPrompt(event))
+    const key = newSessionKey(sdk().scope, sdk().directory, search.draftId)
+    // #2158: the first message is sent as soon as the route is promoted; the
+    // gate (and the new-session view's "Starting session" notice, which reads
+    // it) is held until the navigation settles and the session page is shown.
+    await withNewSessionGate(key, async () => {
+      let navigation: Promise<void> | undefined
+      await submitPrompt(event, (settled) => (navigation = settled))
+      await navigation
+    })
   }
 
-  const submitPrompt = async (event: Event) => {
+  const submitPrompt = async (event: Event, onNavigation?: (settled: Promise<void>) => void) => {
     event.preventDefault()
 
     const target = prompt.capture()
@@ -418,14 +427,30 @@ export function createPromptSubmit(input: PromptSubmitInput) {
       return
     }
 
+    const projectDirectory = sdk().directory
+    // amicode#1651: read the concise switch (and the new chat's draft key) NOW,
+    // before any await — once the session exists the composer's key moves to it.
+    const conciseAtSend = input.concise?.() ?? false
+    const conciseDraftKey = conciseKey.draft(sdk().scope, projectDirectory, search.draftId)
+
+    // The engine catalog (agents + connected providers) can be stale-empty if
+    // its one bootstrap load failed; reload it once before refusing, and name
+    // what is missing. Never default the agent — see catalog-recovery.ts.
     const modelSelection = input.model ?? local.model
-    const currentModel = modelSelection.current()
-    const currentAgent = local.agent.current()
+    const resolved = await resolveWithCatalogRecovery({
+      read: () => ({ model: modelSelection.current(), agent: local.agent.current() }),
+      reload: () => serverSync().reloadCatalog(sdk().directory),
+    })
+    const currentModel = resolved.model
+    const currentAgent = resolved.agent
     const variant = modelSelection.variant.current()
     if (!currentModel || !currentAgent) {
+      const agentMissing = resolved.missing === "agent"
       showToast({
-        title: language.t("prompt.toast.modelAgentRequired.title"),
-        description: language.t("prompt.toast.modelAgentRequired.description"),
+        title: language.t(agentMissing ? "prompt.toast.agentsUnavailable.title" : "prompt.toast.modelUnavailable.title"),
+        description: language.t(
+          agentMissing ? "prompt.toast.agentsUnavailable.description" : "prompt.toast.modelUnavailable.description",
+        ),
       })
       return
     }
@@ -433,14 +458,9 @@ export function createPromptSubmit(input: PromptSubmitInput) {
     input.addToHistory(currentPrompt, mode)
     input.resetHistoryNavigation()
 
-    const projectDirectory = sdk().directory
     const permissionState = permission.currentServerState()
     const isNewSession = !params.id
     const shouldAutoAccept = isNewSession && input.autoAccept()
-    // amicode#1651: read the concise switch (and the new chat's draft key) NOW,
-    // before any await — once the session exists the composer's key moves to it.
-    const conciseAtSend = input.concise?.() ?? false
-    const conciseDraftKey = conciseKey.draft(sdk().scope, projectDirectory, search.draftId)
     const worktreeSelection = input.newSessionWorktree?.() || "main"
 
     let sessionDirectory = projectDirectory
@@ -536,7 +556,10 @@ export function createPromptSubmit(input: PromptSubmitInput) {
       if (created) {
         seed(sessionDirectory, created)
         session = created
-        await startTransition(() => {
+        // #2158: send as soon as the route is promoted and the prompt is
+        // retargeted. Awaiting startTransition itself waited for the new
+        // session page's resources to load (10–30 s on a busy engine).
+        const { settled } = await whenTransitionStarted(() => {
           if (!session) return
           if (shouldAutoAccept) permissionState.enableAutoAccept(session.id, sessionDirectory)
           local.session.promote(sessionDirectory, session.id, {
@@ -552,6 +575,7 @@ export function createPromptSubmit(input: PromptSubmitInput) {
           else navigate(`/${base64Encode(sessionDirectory)}/session/${session.id}`)
           submission.retarget(prompt.capture({ dir: base64Encode(sessionDirectory), id: session.id }))
         })
+        onNavigation?.(settled)
       }
     }
     if (!session) {
