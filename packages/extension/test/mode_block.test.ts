@@ -152,6 +152,12 @@ describe.skipIf(!existsSync(OC_BIN))("H4 FIRST — the session-API availability 
           XDG_CONFIG_HOME: join(home, ".config"),
           OPENCODE_CONFIG_CONTENT: configContent,
           AMICO_SESSION_API_PROBE_OUT: probeOut,
+          // #2199: hermetic cold start. This fixture uses its own dead-port
+          // provider, so it needs no model catalog; without this the engine
+          // downloads the live catalog from models.opencode.ai on the first
+          // request. In the 1 Dec 2026 CI stalls the engine sat at 100% CPU for
+          // the whole 120 s warm-up with that catalog on disk (cause: see #2199).
+          OPENCODE_DISABLE_MODELS_FETCH: "1",
         },
       });
       let log = "";
