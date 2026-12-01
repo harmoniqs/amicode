@@ -33,6 +33,7 @@ import {
 } from "./server_auth";
 import {
   mintTelemetrySession,
+  maybePromptTelemetryConsent,
   resolveTelemetryContext,
 } from "./telemetry";
 import { resolveLabTomlPath, checkLabToml } from "./lab_config";
@@ -590,6 +591,15 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
    *  the whole-pipeline bug this couples away. */
   const telemetryOpen = (): boolean =>
     telemetryGateOpen(resolveTelemetryContext(ctx, { sessionId: telemetrySessionId }));
+
+  // First-run consent (#2109; fire-and-forget). Until answered the gate stays
+  // shut. The spawn env + config are resolved fresh per spawn, so on Enable a
+  // server restart is enough for capture to start on THIS boot.
+  void maybePromptTelemetryConsent(ctx, {
+    onEnable: () => {
+      if (serverManager) void vscode.commands.executeCommand("amicode.restartServer");
+    },
+  });
 
   // 1. UI surfaces — Workspace sidebar (webview, #673)
   //    #1321: the read-only fleet section reads the host-owned roster + this
