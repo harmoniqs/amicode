@@ -28,6 +28,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 
 import { describe, it, expect } from "vitest";
+import { collectStallDiagnostics } from "./fixtures/stall_diagnostics";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
 import {
@@ -238,7 +239,9 @@ describe.skipIf(!existsSync(OC_BIN))("H4 FIRST — the session-API availability 
             const why = ctrl.signal.aborted
               ? `timed out after ${ms / 1000}s`
               : `threw: ${e instanceof Error ? e.message : String(e)}`;
-            throw new Error(`${label} ${why}\n--- engine output (${log.length} chars) ---\n${log}`);
+            // #2199: say what the engine was doing, not only that it was "listening".
+            const diag = await collectStallDiagnostics(home);
+            throw new Error(`${label} ${why}\n--- engine output (${log.length} chars) ---\n${log}\n${diag}`);
           } finally {
             clearTimeout(timer);
           }
