@@ -46,6 +46,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, write
 import { hostname, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { withHeapLimit } from "./build_app_heap.mjs";
 import {
   buildDeployManifest,
   checkKnownFixes,
@@ -73,9 +74,9 @@ const directWorktree = args.includes("--direct-worktree");
 const verifiedMain = args.includes("--verified-main");
 if (directWorktree && verifiedMain) fail("--direct-worktree and --verified-main are mutually exclusive");
 
-const run = (cmd, cmdArgs, cwd, note) => {
+const run = (cmd, cmdArgs, cwd, note, env = process.env) => {
   console.log(`[build:app] ${note}: ${cmd} ${cmdArgs.join(" ")} (cwd=${cwd})`);
-  const r = spawnSync(cmd, cmdArgs, { cwd, stdio: "inherit" });
+  const r = spawnSync(cmd, cmdArgs, { cwd, stdio: "inherit", env });
   if (r.status !== 0) fail(`${note} failed (exit ${r.status})`, 2);
 };
 
@@ -301,7 +302,7 @@ run("bun", ["install"], work, "bun install (the app tree's ~4,700 packages)");
 // in it) and bun's --filter finds no packages (the tree's workspace layout);
 // running the app package's OWN `vite build` script in its directory just
 // works — the README's proven 14s build.
-run("bun", ["run", "build"], join(work, "packages", "app"), "app build (vite production build)");
+run("bun", ["run", "build"], join(work, "packages", "app"), "app build (vite production build)", withHeapLimit(process.env));
 
 const built = join(work, "packages", "app", "dist");
 if (!existsSync(join(built, "index.html"))) {

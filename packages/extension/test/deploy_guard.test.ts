@@ -115,6 +115,11 @@ const makePackagingFixture = ({ missing832 }: { missing832?: Missing832Protectio
   )
   writeFixtureFile(
     repo,
+    "packages/extension/scripts/build_app_heap.mjs",
+    readFileSync(join(__dirname, "..", "scripts", "build_app_heap.mjs"), "utf8"),
+  )
+  writeFixtureFile(
+    repo,
     "packages/extension/scripts/deploy_guard.mjs",
     readFileSync(join(__dirname, "..", "scripts", "deploy_guard.mjs"), "utf8"),
   )
