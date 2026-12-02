@@ -28,6 +28,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
 
 import { describe, it, expect } from "vitest";
+import { collectStallDiagnostics } from "./fixtures/stall_diagnostics";
+import { seedInstalledPluginDeps } from "./fixtures/seed_plugin_deps";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
 import {
@@ -117,6 +119,15 @@ describe.skipIf(!existsSync(OC_BIN))("H4 FIRST — the session-API availability 
         JSON.stringify({ $schema: "https://opencode.ai/config.json" }, null, 2),
       );
       appendFileSync(probeOut, "");
+
+      // #2199: skip the engine's boot-time `@opencode-ai/plugin` install. With a
+      // plugin configured, GET /config waits for that install, which runs inside the
+      // engine on one thread: 96 s / 101 CPU-s measured on a 20-core machine, so the
+      // 120 s warm-up below is unreachable on a CI runner. These plugins import only
+      // node built-ins, so the package is not needed; seed the "already installed"
+      // state in both config dirs (global + project) the engine would install into.
+      seedInstalledPluginDeps(join(home, ".config", "opencode"));
+      seedInstalledPluginDeps(join(proj, ".opencode"));
 
       // The isolated config: probe plugin (abs path, the production
       // registration mechanism) + the fixture director agent + the dead-port
@@ -238,7 +249,9 @@ describe.skipIf(!existsSync(OC_BIN))("H4 FIRST — the session-API availability 
             const why = ctrl.signal.aborted
               ? `timed out after ${ms / 1000}s`
               : `threw: ${e instanceof Error ? e.message : String(e)}`;
-            throw new Error(`${label} ${why}\n--- engine output (${log.length} chars) ---\n${log}`);
+            // #2199: say what the engine was doing, not only that it was "listening".
+            const diag = await collectStallDiagnostics(home);
+            throw new Error(`${label} ${why}\n--- engine output (${log.length} chars) ---\n${log}\n${diag}`);
           } finally {
             clearTimeout(timer);
           }
