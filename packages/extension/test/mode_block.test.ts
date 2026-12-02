@@ -29,6 +29,7 @@
 
 import { describe, it, expect } from "vitest";
 import { collectStallDiagnostics } from "./fixtures/stall_diagnostics";
+import { seedInstalledPluginDeps } from "./fixtures/seed_plugin_deps";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
 import {
@@ -119,6 +120,15 @@ describe.skipIf(!existsSync(OC_BIN))("H4 FIRST — the session-API availability 
       );
       appendFileSync(probeOut, "");
 
+      // #2199: skip the engine's boot-time `@opencode-ai/plugin` install. With a
+      // plugin configured, GET /config waits for that install, which runs inside the
+      // engine on one thread: 96 s / 101 CPU-s measured on a 20-core machine, so the
+      // 120 s warm-up below is unreachable on a CI runner. These plugins import only
+      // node built-ins, so the package is not needed; seed the "already installed"
+      // state in both config dirs (global + project) the engine would install into.
+      seedInstalledPluginDeps(join(home, ".config", "opencode"));
+      seedInstalledPluginDeps(join(proj, ".opencode"));
+
       // The isolated config: probe plugin (abs path, the production
       // registration mechanism) + the fixture director agent + the dead-port
       // provider. No OPENCODE_DB / AMICO_FLEET_FALLBACK leak: the child env is
@@ -152,12 +162,6 @@ describe.skipIf(!existsSync(OC_BIN))("H4 FIRST — the session-API availability 
           XDG_CONFIG_HOME: join(home, ".config"),
           OPENCODE_CONFIG_CONTENT: configContent,
           AMICO_SESSION_API_PROBE_OUT: probeOut,
-          // #2199: hermetic cold start. This fixture uses its own dead-port
-          // provider, so it needs no model catalog; without this the engine
-          // downloads the live catalog from models.opencode.ai on the first
-          // request. In the 1 Dec 2026 CI stalls the engine sat at 100% CPU for
-          // the whole 120 s warm-up with that catalog on disk (cause: see #2199).
-          OPENCODE_DISABLE_MODELS_FETCH: "1",
         },
       });
       let log = "";
