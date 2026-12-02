@@ -1,8 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, writeFileSync, unlinkSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, unlinkSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { homedir } from "node:os";
+import { atomicWriteFileSync } from "./amicode_service/credentials";
 
 // ============================================================================
 // Server handshake record — the durable adoption record for the standalone
@@ -65,7 +66,8 @@ export function serverLogPath(opsRoot?: string): string {
 export function writeHandshake(record: HandshakeRecord, filePath?: string): void {
   const p = filePath ?? handshakePath();
   mkdirSync(dirname(p), { recursive: true });
-  writeFileSync(p, JSON.stringify(record, null, 2) + "\n", { mode: 0o600 });
+  // 0600 tmp file + rename: a pre-existing 0644 file is replaced, not rewritten in place (#2105).
+  atomicWriteFileSync(p, JSON.stringify(record, null, 2) + "\n");
 }
 
 // ── Hub handshake (#1576) ──────────────────────────────────────────────────
