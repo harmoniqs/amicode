@@ -788,6 +788,15 @@ export class ChatPanel implements LaunchTarget {
     .splash-overlay.fade-out {
       opacity: 0; transform: scale(1.05); pointer-events: none;
     }
+    /* #1534: shown only after the start-up time-out (app-ready never arrived). */
+    .splash-reload {
+      margin-top: 16px; padding: 6px 16px; cursor: pointer;
+      font-family: var(--vscode-font-family, system-ui); font-size: 1rem;
+      color: var(--vscode-button-foreground, #fff);
+      background: var(--vscode-button-background, #0e639c);
+      border: 0; border-radius: 2px;
+    }
+    .splash-reload[hidden] { display: none; }
     /* These three MUST stay byte-identical to splashHtml() in
        onboarding_panel.ts — adopt() swaps one for the other mid-animation, so
        any divergence in colour or face shows up as a flash. */
@@ -849,7 +858,8 @@ export class ChatPanel implements LaunchTarget {
         <polygon points="2903.02 1875.89 2769.43 1875.89 2769.43 2013.33 2635.81 2013.33 2635.81 1875.89 2769.4 1875.89 2769.4 1738.45 2903.02 1738.45 2903.02 1875.89"/>
       </g>
     </svg>
-    <div class="splash-text">Getting Amico ready...</div>
+    <div class="splash-text" id="splash-text">Getting Amico ready...</div>
+    <button class="splash-reload" id="splash-reload" type="button" hidden>Reload</button>
   </div>
   <iframe src="${framed.href}" allow="clipboard-read; clipboard-write" sandbox="allow-scripts allow-forms allow-same-origin allow-popups allow-downloads"></iframe>
   <script nonce="${nonce}">
@@ -858,6 +868,39 @@ export class ChatPanel implements LaunchTarget {
       var origin = ${origin};
       var splashStart = Date.now();
       var MIN_SPLASH_MS = 5000; // minimum 5s display time
+      // #1534: if app-ready never arrives (a stalled boot request, a hung
+      // server), say so and offer a reload instead of sitting on the splash forever.
+      var STALL_MS = 30000;
+      var STALL_TEXT = "Amico is taking longer than expected to start.";
+      var READY_TEXT = "Getting Amico ready...";
+      var stallTimer = null;
+
+      function showStall() {
+        var t = document.getElementById("splash-text");
+        var b = document.getElementById("splash-reload");
+        if (t) t.textContent = STALL_TEXT;
+        if (b) b.hidden = false;
+      }
+      function hideStall() {
+        var t = document.getElementById("splash-text");
+        var b = document.getElementById("splash-reload");
+        if (t) t.textContent = READY_TEXT;
+        if (b) b.hidden = true;
+      }
+      function armStallTimer() {
+        if (stallTimer) clearTimeout(stallTimer);
+        stallTimer = setTimeout(showStall, STALL_MS);
+      }
+      var reloadBtn = document.getElementById("splash-reload");
+      if (reloadBtn) {
+        reloadBtn.addEventListener("click", function () {
+          hideStall();
+          var frame = document.querySelector("iframe");
+          if (frame) frame.src = frame.src;
+          armStallTimer();
+        });
+      }
+      armStallTimer();
 
       function fadeSplash() {
         var splash = document.getElementById("splash");
@@ -872,6 +915,8 @@ export class ChatPanel implements LaunchTarget {
         if (e.origin === origin) {
           // app-ready: fade the splash overlay after minimum display time
           if (d && d.source === "amicode" && d.kind === "app-ready") {
+            if (stallTimer) clearTimeout(stallTimer);
+            hideStall();
             var elapsed = Date.now() - splashStart;
             var remaining = Math.max(0, MIN_SPLASH_MS - elapsed);
             setTimeout(fadeSplash, remaining);

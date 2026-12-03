@@ -871,7 +871,8 @@
     "packages/app/src/components/settings-v2/skills.tsx": "42deb0c11fcba158abad857b9644ffb551aed5ba9e00dbfd1584a7ffaaba5aa0",
     "packages/app/src/components/ui/drawer.tsx": "76574ca4c6997209f37a766a61000d707332a9a857f6ea8100a3cee1be58d65c",
     "packages/app/src/context/global-sync/bootstrap.test.ts": "01b6e1c091c4a2f9dc454e8962de15ffe0eaaf194bc9bbfa56efd586e7d16f3a",
-    "packages/app/src/context/global-sync/child-store.ts": "ec6464eaba08a8cf41f3169777faeead75b55a80ce117e830becc9535f6e1b2c",
+    "packages/app/src/context/global-sync/child-store-empty-directory.test.ts": "3e9cb6860b9f6f86b94efca02f4d6eafa2bd999f1bbc190e992dc1b9723abf0b",
+    "packages/app/src/context/global-sync/child-store.ts": "2158df32cf09a2e9052b6e46ef31e08fcdc5330608acda292e3a8de722423e34",
     "packages/app/src/context/global-sync/event-reducer.test.ts": "68f7a17d60ca79fa11037674cb8bdd1242c1e71ad16d8c18948ef2753f2422fc",
     "packages/app/src/context/global-sync/event-reducer.ts": "4bb0dac9c8962aed0ceaf08ba8aa70fa2ca64e928f3db8eb50872ecdbcf328b8",
     "packages/app/src/context/global-sync/session-cache.test.ts": "e3c66ef76ff20a416f3b2d72041acd66c2a65da57ded92cbcb381ab71474285f",
@@ -1125,10 +1126,10 @@
     "packages/ui/src/v2/components/text-shimmer-v2.tsx"
   ],
   "exceptions": [],
-  "extracted_at": "2026-12-03T16:04:24.850Z",
+  "extracted_at": "2026-12-03T18:04:07.901Z",
   "per_package": {
     "packages/app": {
-      "A": 327,
+      "A": 328,
       "M": 166,
       "D": 0
     },
@@ -1174,7 +1175,7 @@
     }
   },
   "counts": {
-    "overlay_total": 1103,
+    "overlay_total": 1104,
     "deletions": 7,
     "server_coupled": 0
   },
@@ -2042,6 +2043,7 @@
     "packages/app/src/components/settings-v2/skills.tsx": "A",
     "packages/app/src/components/ui/drawer.tsx": "M",
     "packages/app/src/context/global-sync/bootstrap.test.ts": "M",
+    "packages/app/src/context/global-sync/child-store-empty-directory.test.ts": "A",
     "packages/app/src/context/global-sync/child-store.ts": "M",
     "packages/app/src/context/global-sync/event-reducer.test.ts": "M",
     "packages/app/src/context/global-sync/event-reducer.ts": "M",
