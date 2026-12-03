@@ -31,6 +31,7 @@ import { MessageTable, PartTable, SessionTable } from "@opencode-ai/core/session
 import { ProviderError } from "@/provider/error"
 import { iife } from "@/util/iife"
 import { errorMessage } from "@/util/error"
+import { transportDetail, transportMessage } from "./transport-error"
 import { isMedia } from "@/util/media"
 import type { SystemError } from "bun"
 import type { Provider } from "@/provider/provider"
@@ -673,6 +674,28 @@ export function fromError(
         },
         { cause: e },
       ).toObject()
+    // #1969: a TLS/socket error found anywhere in the cause chain is transient.
+    // The message names the code, host and certificate subject, so a persistent
+    // failure (retries spent) is not a bare "fetch failed".
+    case transportDetail(e) !== undefined: {
+      if (ctx.aborted) {
+        return new AbortedError({ message: errorMessage(e) }, { cause: e }).toObject()
+      }
+      const detail = transportDetail(e)!
+      return new APIError(
+        {
+          message: transportMessage(detail),
+          isRetryable: true,
+          metadata: {
+            code: detail.code,
+            host: detail.host ?? "",
+            subject: detail.subject ?? "",
+            message: detail.message,
+          },
+        },
+        { cause: e },
+      ).toObject()
+    }
     case e instanceof Error && (e as FetchDecompressionError).code === "ZlibError":
       if (ctx.aborted) {
         return new AbortedError({ message: e.message }, { cause: e }).toObject()
