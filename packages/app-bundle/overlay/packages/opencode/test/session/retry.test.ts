@@ -4,7 +4,8 @@ import { SessionV1 } from "@opencode-ai/core/v1/session"
 import type { NamedError } from "@opencode-ai/core/util/error"
 import { APICallError } from "ai"
 import { setTimeout as sleep } from "node:timers/promises"
-import { Effect, Schedule, Schema } from "effect"
+import { Duration, Effect, Fiber, Schedule, Schema } from "effect"
+import * as TestClock from "effect/testing/TestClock"
 import { CrossSpawnSpawner } from "@opencode-ai/core/cross-spawn-spawner"
 import { SessionRetry } from "../../src/session/retry"
 import { MessageV2 } from "../../src/session/message-v2"
@@ -578,4 +579,143 @@ describe("session.message-v2.fromError", () => {
       message: "An error occurred while processing your request.",
     })
   })
+})
+
+// #1969: a one-time TLS or socket error (ERR_TLS_CERT_ALTNAME_INVALID from a
+// rotating AWS IP) killed two subagents. Transient transport errors retry on the
+// same bounded backoff as other transient failures; a persistent one ends in a
+// named failure that carries the code and host.
+const TRANSPORT_CODES = [
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "CERT_HAS_EXPIRED",
+  "ERR_SSL_WRONG_VERSION_NUMBER",
+  "EPROTO",
+  "ECONNABORTED",
+  "EPIPE",
+  "UND_ERR_SOCKET",
+  "UND_ERR_CONNECT_TIMEOUT",
+]
+const BEDROCK_HOST = "bedrock-runtime.us-east-1.amazonaws.com"
+
+// What undici throws: TypeError("fetch failed") with the real error in `cause`.
+function fetchFailed(code: string, extra: Record<string, unknown> = {}) {
+  const cause = Object.assign(new Error(`transport failure ${code}`), { code, host: BEDROCK_HOST, ...extra })
+  return Object.assign(new TypeError("fetch failed"), { cause })
+}
+
+describe("session.retry transport errors (#1969)", () => {
+  for (const code of TRANSPORT_CODES) {
+    test(`${code} from fetch is a retryable APIError`, () => {
+      const error = MessageV2.fromError(fetchFailed(code), { providerID })
+      expect(SessionV1.APIError.isInstance(error)).toBe(true)
+      if (!SessionV1.APIError.isInstance(error)) throw new Error("expected APIError")
+      expect(error.data.isRetryable).toBe(true)
+      expect(SessionRetry.retryable(error, retryProvider)).toBeDefined()
+    })
+
+    test(`${code} named only in the message text is retryable`, () => {
+      expect(SessionRetry.retryable(wrap(`${code} fetching "https://${BEDROCK_HOST}/x/converse-stream"`), retryProvider)).toBeDefined()
+    })
+  }
+
+  test("an error code nested two levels deep is found", () => {
+    const inner = Object.assign(new Error("tls"), { code: "ERR_TLS_CERT_ALTNAME_INVALID", host: BEDROCK_HOST })
+    const middle = Object.assign(new Error("middle"), { cause: inner })
+    const error = MessageV2.fromError(Object.assign(new Error("outer"), { cause: middle }), { providerID })
+    expect(SessionV1.APIError.isInstance(error)).toBe(true)
+  })
+
+  test("the failure is named: code, host and certificate subject are in the message", () => {
+    const error = MessageV2.fromError(
+      fetchFailed("ERR_TLS_CERT_ALTNAME_INVALID", { cert: { subject: { CN: "*.s3.amazonaws.com" } } }),
+      { providerID },
+    )
+    if (!SessionV1.APIError.isInstance(error)) throw new Error("expected APIError")
+    expect(error.data.message).toContain("ERR_TLS_CERT_ALTNAME_INVALID")
+    expect(error.data.message).toContain(BEDROCK_HOST)
+    expect(error.data.message).toContain("*.s3.amazonaws.com")
+    expect(error.data.metadata?.code).toBe("ERR_TLS_CERT_ALTNAME_INVALID")
+    expect(error.data.metadata?.host).toBe(BEDROCK_HOST)
+  })
+
+  test("a plain 'fetch failed' without a transport code keeps its existing behavior", () => {
+    const error = MessageV2.fromError(new TypeError("fetch failed"), { providerID })
+    expect(SessionRetry.retryable(error, retryProvider)).toBeDefined()
+  })
+
+  test("a non-transient 4xx is not retried", () => {
+    const error = Schema.decodeUnknownSync(SessionV1.APIError.Schema)(
+      new SessionV1.APIError({ message: "Bad request", isRetryable: false, statusCode: 400, responseBody: '{"error":"bad"}' }).toObject(),
+    )
+    expect(SessionRetry.retryable(error, retryProvider)).toBeUndefined()
+  })
+
+  for (const status of [502, 503, 504]) {
+    test(`HTTP ${status} from the provider edge is retried even when isRetryable is false`, () => {
+      const error = Schema.decodeUnknownSync(SessionV1.APIError.Schema)(
+        new SessionV1.APIError({ message: `Upstream ${status}`, isRetryable: false, statusCode: status }).toObject(),
+      )
+      expect(SessionRetry.retryable(error, retryProvider)).toBeDefined()
+    })
+  }
+
+  test("a transport error is not a rate limit, so it never gets the ten-minute budget", () => {
+    const error = MessageV2.fromError(fetchFailed("ERR_TLS_CERT_ALTNAME_INVALID"), { providerID })
+    expect(SessionRetry.isRateLimit(error)).toBe(false)
+  })
+
+  test("the total backoff for the attempt cap stays within about two minutes", () => {
+    let total = 0
+    for (let attempt = 1; attempt <= SessionRetry.RETRY_MAX_RETRIES; attempt++) total += SessionRetry.delay(attempt, undefined, 1)
+    expect(total).toBeLessThanOrEqual(120_000)
+  })
+
+  const parse = (e: unknown) => MessageV2.fromError(e, { providerID })
+  // Run a provider call through the real policy under the test clock.
+  const runWithPolicy = <A>(call: () => Effect.Effect<A, unknown>, attempts: number[]) =>
+    Effect.suspend(call).pipe(
+      Effect.retry(
+        SessionRetry.policy({
+          provider: retryProvider,
+          parse,
+          set: (info) => Effect.sync(() => void attempts.push(info.attempt)),
+        }),
+      ),
+    )
+
+  it.effect("TLS fails twice then succeeds: the session completes with two retries recorded", () =>
+    Effect.gen(function* () {
+      const attempts: number[] = []
+      let calls = 0
+      const fiber = yield* runWithPolicy(
+        () => (++calls <= 2 ? Effect.fail(fetchFailed("ERR_TLS_CERT_ALTNAME_INVALID")) : Effect.succeed("done")),
+        attempts,
+      ).pipe(Effect.forkScoped)
+      yield* TestClock.adjust(Duration.minutes(2))
+      expect(yield* Fiber.join(fiber)).toBe("done")
+      expect(calls).toBe(3)
+      expect(attempts).toStrictEqual([1, 2])
+    }),
+  )
+
+  it.effect("TLS that always fails ends in the named error within the budget", () =>
+    Effect.gen(function* () {
+      const attempts: number[] = []
+      let calls = 0
+      const fiber = yield* runWithPolicy(() => {
+        calls++
+        return Effect.fail(fetchFailed("ERR_TLS_CERT_ALTNAME_INVALID"))
+      }, attempts).pipe(Effect.flip, Effect.forkScoped)
+      yield* TestClock.adjust(Duration.minutes(2))
+      const last = yield* Fiber.join(fiber)
+      // one first call plus RETRY_MAX_RETRIES retries, then it stops
+      expect(calls).toBe(SessionRetry.RETRY_MAX_RETRIES + 1)
+      expect(attempts).toStrictEqual([1, 2, 3, 4, 5])
+      const final = parse(last)
+      if (!SessionV1.APIError.isInstance(final)) throw new Error("expected APIError")
+      expect(final.data.message).toContain("ERR_TLS_CERT_ALTNAME_INVALID")
+      expect(final.data.message).toContain(BEDROCK_HOST)
+    }),
+  )
 })
