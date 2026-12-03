@@ -305,8 +305,10 @@ export function createChildStoreManager(input: {
     const key = directoryKey(directory)
     const childStore = ensureChild(directory)
     pinForOwner(key)
-    if (options.mcp) enableMcp(directory, key, childStore)
-    const shouldBootstrap = options.bootstrap ?? true
+    if (options.mcp && key) enableMcp(directory, key, childStore)
+    // #1534: no real directory yet (a fresh onboarding connect) → keep the store
+    // but send no request; the instance queries and bootstrap wait for a directory.
+    const shouldBootstrap = (options.bootstrap ?? true) && !!key
     if (shouldBootstrap) activate(key)
     if (shouldBootstrap && childStore[0].status === "loading") {
       input.onBootstrap(directory)
@@ -317,8 +319,10 @@ export function createChildStoreManager(input: {
   function peek(directory: string, options: ChildOptions = {}) {
     const key = directoryKey(directory)
     const childStore = ensureChild(directory)
-    if (options.mcp) enableMcp(directory, key, childStore)
-    const shouldBootstrap = options.bootstrap ?? true
+    if (options.mcp && key) enableMcp(directory, key, childStore)
+    // #1534: no real directory yet (a fresh onboarding connect) → keep the store
+    // but send no request; the instance queries and bootstrap wait for a directory.
+    const shouldBootstrap = (options.bootstrap ?? true) && !!key
     if (shouldBootstrap) activate(key)
     if (shouldBootstrap && childStore[0].status === "loading") {
       input.onBootstrap(directory)
