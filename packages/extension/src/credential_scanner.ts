@@ -16,6 +16,7 @@ import * as os from "node:os";
 
 import { PROVIDER_MODELS } from "./onboarding_panel";
 import { opencodeConfigDir, opencodeDataDir } from "./opencode_xdg";
+import { atomicWriteFileSync } from "./amicode_service/credentials";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -401,7 +402,7 @@ export function disconnectProviders(
         }
       }
       if (modified) {
-        fs.writeFileSync(accountPath, JSON.stringify(data, null, 2) + "\n");
+        atomicWriteFileSync(accountPath, JSON.stringify(data, null, 2) + "\n"); // 0600 (#2105)
       }
     }
   } catch {
@@ -421,7 +422,7 @@ export function disconnectProviders(
         }
       }
       if (modified) {
-        fs.writeFileSync(authPath, JSON.stringify(data, null, 2) + "\n");
+        atomicWriteFileSync(authPath, JSON.stringify(data, null, 2) + "\n"); // 0600 (#2105)
       }
     }
   } catch {

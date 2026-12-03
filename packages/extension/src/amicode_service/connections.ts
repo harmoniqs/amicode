@@ -1256,14 +1256,15 @@ export async function submitCredentialResponse(rawBody: string, deps: MutationDe
     }
     if (!clientId) return synthesizeConnection("bad_request", "non-empty Client ID is required")
     try {
-      const { mkdirSync, writeFileSync } = await import("node:fs")
+      const { mkdirSync } = await import("node:fs")
       const { join } = await import("node:path")
       const { homedir } = await import("node:os")
       const dir = join(homedir(), ".amico")
       mkdirSync(dir, { recursive: true })
       const payload: Record<string, string> = { client_id: clientId }
       if (clientSecret) payload.client_secret = clientSecret
-      writeFileSync(join(dir, "slack-app.json"), JSON.stringify(payload, null, 2) + "\n", { mode: 0o600 })
+      // atomic 0600 (#2105): an in-place write keeps a pre-existing 0644 mode
+      atomicWriteFileSync(join(dir, "slack-app.json"), JSON.stringify(payload, null, 2) + "\n")
     } catch {
       return synthesizeConnection("write_failed", "could not save Slack App credentials")
     }
