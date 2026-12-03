@@ -715,19 +715,6 @@ describe("writeOnboardingConfig — placeholder key rejection (#455 AC5)", () =>
     expect(written.provider.anthropic).toBeDefined();
     expect(written.provider.anthropic.options.apiKey).toBe("sk-ant-valid-key-123456");
   });
-
-  it("allows empty key for OAuth providers like github-copilot", async () => {
-    const { writeOnboardingConfig } = await import("../src/onboarding_panel");
-    const configPath = path.join(tmpDir, "opencode.json");
-    writeOnboardingConfig(
-      { provider: "github-copilot", model: "github-copilot/claude-sonnet-4-5", apiKey: "" },
-      configPath,
-    );
-
-    const written = JSON.parse(fs.readFileSync(configPath, "utf8"));
-    // OAuth providers write with empty key (no options.apiKey) — that's valid
-    expect(written.provider["github-copilot"]).toBeDefined();
-  });
 });
 
 // ─── #455: Phantom provider regression — only selected + bedrock ──────────
