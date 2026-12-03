@@ -128,7 +128,6 @@ describe("PROVIDER_MODELS — data-driven provider→model mapping (AC3)", () =>
   it("includes the expected provider lineup in order", () => {
     const keys = Object.keys(PROVIDER_MODELS);
     expect(keys).toEqual([
-      "github-copilot",
       "harmoniqs",
       "opencode",
       "anthropic",
@@ -141,9 +140,9 @@ describe("PROVIDER_MODELS — data-driven provider→model mapping (AC3)", () =>
     ]);
   });
 
-  it("github-copilot is the first option (free, no API key)", () => {
-    const keys = Object.keys(PROVIDER_MODELS);
-    expect(keys[0]).toBe("github-copilot");
+  it("does not offer github-copilot (onboarding has no OAuth sign-in step, #1421)", () => {
+    expect(Object.keys(PROVIDER_MODELS)).not.toContain("github-copilot");
+    expect(Object.keys(PROVIDER_DISPLAY_NAMES)).not.toContain("github-copilot");
   });
 });
 
@@ -152,10 +151,6 @@ describe("PROVIDER_DISPLAY_NAMES — human-readable labels", () => {
     for (const key of Object.keys(PROVIDER_MODELS)) {
       expect(PROVIDER_DISPLAY_NAMES[key]).toBeTruthy();
     }
-  });
-
-  it("github-copilot label indicates it is free", () => {
-    expect(PROVIDER_DISPLAY_NAMES["github-copilot"].toLowerCase()).toContain("free");
   });
 
   it("custom label indicates OpenAI-compatible", () => {
@@ -234,22 +229,6 @@ describe("writeOnboardingConfig — config file writing (AC5)", () => {
     const written = JSON.parse(fs.readFileSync(configPath, "utf8"));
     expect(written.permission).toEqual({ bash: "allow" }); // preserved
     expect(written.provider.anthropic).toBeDefined(); // added
-  });
-
-  it("writes config for github-copilot with empty apiKey (OAuth-based)", () => {
-    const config: OnboardingConfig = {
-      provider: "github-copilot",
-      model: "github-copilot/claude-sonnet-5",
-      apiKey: "",
-    };
-    const configPath = path.join(tmpDir, "opencode.json");
-    writeOnboardingConfig(config, configPath);
-
-    const written = JSON.parse(fs.readFileSync(configPath, "utf8"));
-    expect(written.provider["github-copilot"]).toBeDefined();
-    expect(written.model).toBe("github-copilot/claude-sonnet-5");
-    // No options.apiKey when key is empty
-    expect(written.provider["github-copilot"].options).toBeUndefined();
   });
 
   it("writes config for opencode provider", () => {
@@ -1511,17 +1490,10 @@ describe("probeModels — find first accessible model for a provider", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("returns first model for providers without a test endpoint (untestable)", async () => {
+  it("returns undefined for github-copilot (not an onboarding provider)", async () => {
     const fetchMock = vi.fn();
-    // github-copilot has no test endpoint — probeModels should return first model without probing
-    const result = await probeModels(
-      "github-copilot",
-      "",
-      fetchMock,
-    );
-    expect(result).toBeDefined();
-    expect(result!.id).toBe(PROVIDER_MODELS["github-copilot"][0].id);
-    // No fetch call made for untestable providers
+    const result = await probeModels("github-copilot", "", fetchMock);
+    expect(result).toBeUndefined();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
