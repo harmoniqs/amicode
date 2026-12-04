@@ -19,6 +19,7 @@ import { useSDK, type DirectorySDK } from "@/context/sdk"
 import { useSync, type DirectorySync } from "@/context/sync"
 import { Identifier } from "@/utils/id"
 import { Worktree as WorktreeState } from "@/utils/worktree"
+import { waitForWorktreeReady } from "./worktree-wait"
 import { markWorktreeCreated } from "@/pages/layout/worktree-auto-rename"
 import { buildRequestParts } from "./build-request-parts"
 import { setCursorPosition } from "./editor-dom"
@@ -727,42 +728,20 @@ export function createPromptSubmit(input: PromptSubmitInput) {
 
       pending.set(pendingKey(session.id), { abort: controller, cleanup })
 
-      const abortWait = new Promise<Awaited<ReturnType<typeof WorktreeState.wait>>>((resolve) => {
-        if (controller.signal.aborted) {
-          resolve({ status: "failed", message: "aborted" })
-          return
-        }
-        controller.signal.addEventListener(
-          "abort",
-          () => {
-            resolve({ status: "failed", message: "aborted" })
-          },
-          { once: true },
-        )
-      })
-
-      const timeoutMs = 5 * 60 * 1000
-      const timer = { id: undefined as number | undefined }
-      const timeout = new Promise<Awaited<ReturnType<typeof WorktreeState.wait>>>((resolve) => {
-        timer.id = window.setTimeout(() => {
-          resolve({
-            status: "failed",
-            message: language.t("workspace.error.stillPreparing"),
-          })
-        }, timeoutMs)
-      })
-
-      const result = await Promise.race([
-        WorktreeState.wait(sdk().scope, sessionDirectory),
-        abortWait,
-        timeout,
-      ]).finally(() => {
-        if (timer.id === undefined) return
-        clearTimeout(timer.id)
+      // #1073: a bounded wait. A lost `worktree.ready` event used to hold the
+      // prompt for 5 minutes and then fail the send. After the time-out the
+      // prompt goes anyway; a real failure still throws from the helper.
+      const outcome = await waitForWorktreeReady({
+        wait: WorktreeState.wait(sdk().scope, sessionDirectory),
+        signal: controller.signal,
       })
       pending.delete(pendingKey(session.id))
-      if (controller.signal.aborted) return false
-      if (result.status === "failed") throw new Error(result.message)
+      if (outcome === "aborted") return false
+      if (outcome === "timeout") {
+        console.warn("[amicode] worktree.ready did not arrive in time; sending the prompt", sessionDirectory)
+        // Later prompts in this worktree must not wait again.
+        WorktreeState.ready(sdk().scope, sessionDirectory)
+      }
       return true
     }
 
