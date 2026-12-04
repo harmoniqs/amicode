@@ -797,9 +797,11 @@
     "packages/app/src/components/prompt-input/submit-concise-persist.test.ts": "ae760f1a2393ed2fb08e4be0d7be1a2251157c37e31647ec9c0be7783b0a1f75",
     "packages/app/src/components/prompt-input/submit-concise.test.ts": "721bee65da80755d6435f5f821d95798261aa39dd7364e636f8df38c171eb68a",
     "packages/app/src/components/prompt-input/submit-stream-gap.test.ts": "351f0f5a8cf7aff55c859cb82fbca388ef848831256b80f74ee52ab9cf5d07c6",
-    "packages/app/src/components/prompt-input/submit.ts": "3ed02ced308c041197712f4fcf10b4cf7707ae1742bd22296e51c4ddfd39a3b7",
+    "packages/app/src/components/prompt-input/submit.ts": "96d28f5efeb23860e90c028ced6bf2a715740f16b9bd7faa74f7c5af2a0a6c9d",
     "packages/app/src/components/prompt-input/transition-started.test.ts": "b22f357cea33bafcf3a4ff07422160fe49e234c1b350f7c2836819e5a3a3e107",
     "packages/app/src/components/prompt-input/transition-started.ts": "a31ca6da0e50b5a259824f640b366eaf4d4d0b9c959458b3ade2197ca4a5d27d",
+    "packages/app/src/components/prompt-input/worktree-wait.test.ts": "448480c781f34d34a48631fba9b34e4356008f44c5d45391efed747c97e8b323",
+    "packages/app/src/components/prompt-input/worktree-wait.ts": "15cd06979defae98afc6927e90b1c9132da2cdcfca0ab9ad9e74b9953e8cc7e8",
     "packages/app/src/components/server/server-row.tsx": "caf3179cf0b34b00fcab6ed57a324ff1f90f571f604216c49164dc54bd9f12ab",
     "packages/app/src/components/session/context-warning-banner.tsx": "c4ceb3f9589ebd21cc66e21cef209552fc5fcff6cd825da5069c2259c8d33e50",
     "packages/app/src/components/session/index.ts": "f0d58fa3a336639566ec51a10b692649707f91a7b780c0b5c4dcf18642d030e8",
@@ -1126,10 +1128,10 @@
     "packages/ui/src/v2/components/text-shimmer-v2.tsx"
   ],
   "exceptions": [],
-  "extracted_at": "2026-12-03T18:04:07.901Z",
+  "extracted_at": "2026-12-04T16:26:22.604Z",
   "per_package": {
     "packages/app": {
-      "A": 328,
+      "A": 330,
       "M": 166,
       "D": 0
     },
@@ -1175,7 +1177,7 @@
     }
   },
   "counts": {
-    "overlay_total": 1104,
+    "overlay_total": 1106,
     "deletions": 7,
     "server_coupled": 0
   },
@@ -1972,6 +1974,8 @@
     "packages/app/src/components/prompt-input/submit.ts": "M",
     "packages/app/src/components/prompt-input/transition-started.test.ts": "A",
     "packages/app/src/components/prompt-input/transition-started.ts": "A",
+    "packages/app/src/components/prompt-input/worktree-wait.test.ts": "A",
+    "packages/app/src/components/prompt-input/worktree-wait.ts": "A",
     "packages/app/src/components/server/server-row.tsx": "M",
     "packages/app/src/components/session/context-warning-banner.tsx": "A",
     "packages/app/src/components/session/index.ts": "M",
