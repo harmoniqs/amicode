@@ -112,15 +112,18 @@ describe("salvaged intonatoqick skill (amico-plugin PR #42 → amicode#851)", ()
     expect(skill).toMatch(/#851/);
   });
 
-  it("names the entitled tuning tier as `intonatissimo` (current package reality), not the archived private path", () => {
-    expect(skill).toMatch(/intonatissimo/);
+  it("names the tuning tier only as a premium tier (#2147: the repository is public), not the archived private path", () => {
+    expect(skill).toMatch(/premium tier/);
+    expect(skill).not.toMatch(/intonatissimo/i);
     expect(skill).not.toMatch(/qilc-calibration/); // the archived repo's private-skill name
     expect(skill).toMatch(/IdentityStrategy/); // the public no-op default the boundary is defined against
   });
 
-  it("references the sibling skills without duplicating them (hardware-loop, strumento)", () => {
+  it("references the sibling skill without duplicating it (hardware-loop), and names no private repository", () => {
     expect(skill).toMatch(/hardware-loop/);
-    expect(skill).toMatch(/strumento/);
+    // The Intonato symbols `StrumentoBackend` and `StrumentoExperiment` stay: they
+    // are public API. Only the private package name (whole word) is banned.
+    expect(skill).not.toMatch(/\bstrumento(\.jl)?\b/i);
     expect(skill).toMatch(/Sibling skills/);
   });
 

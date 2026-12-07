@@ -1,0 +1,21 @@
+# lint-skills-denylist.txt — private package names for scripts/lint-skills.mjs (#2147).
+#
+# The amicode repository is PUBLIC, so the in-repo skill library is world-readable.
+# No skill in the library may name a package on this list. Skills for these
+# packages live in the team vault (internal surface), never here.
+#
+# One name per line. `#` comments and blank lines are ok. A name matches as a
+# whole word, in any case, with or without a `.jl` suffix. Source of truth for
+# which packages are private: the package status record (Private column).
+# Exempt a known occurrence in lint-skills-known.txt with `path:denylist`.
+Piccolissimo
+Altissimo
+Prestissimo
+Intonatissimo
+Legatissimo
+Passaggissimo
+Amicissimo
+Telaio
+Strumento
+Artefice
+Accordatura

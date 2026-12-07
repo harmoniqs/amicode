@@ -99,3 +99,28 @@ review (director + independent reviewer, per the dev gate) — the pass had not 
 was written; it completed 2026-09-05: **approved** (independent reviewer, findings tracked:
 the slice-3 content lens folded here; the internal-location vocabulary seam tracked as a chore
 for the parents' next amendment).
+
+---
+
+**Amendment (2026-12-07): private-package skills leave the in-repo library.** The amicode
+repository is public, so every skill in `packages/extension/skills/` is world-readable. The
+first two entitled skills, `piccolissimo` and `intonatissimo`, taught usage of private
+packages. Their names and content are no longer in this repository. They now live in the
+team vault (`armonissima`) as `surface: internal` skills, and the hub's internal-skills
+staging allowlist carries them for headless sessions (the allowlist and the vault copies
+change outside this repository). The decision (amicode#2147):
+
+- The in-repo library holds no skill for a private package. Public skills that mention a
+  private package use neutral "premium tier" wording. Public-package guidance does not change.
+- `lint:skills` fails a skill that names a package on the denylist
+  (`packages/extension/scripts/lint-skills-denylist.txt`, one file, fixture-tested in
+  `test/skills_denylist.test.ts`). The denylist follows the Private column of the package
+  status record. Add a name there when a new private package appears.
+- The entitled tier machinery of this record is unchanged: the `entitled` surface, the
+  `{public, entitled}` root admission, and the entitlement staging gate stay in the code and
+  are pinned by fixture skills. The library has no entitled skill at the time of this
+  amendment. A future entitled skill must pass the usage-vs-internals test and the denylist.
+
+Why: the entitled tier was safe to possess, but it still named private packages in a public
+tree. A package name is enough to leak product structure. The mechanical lint is the
+backstop, because the per-line review test is a human check.
