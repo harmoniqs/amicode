@@ -167,10 +167,13 @@ export async function freePortIfOurs(port: number, deps: FreePortDeps = {}): Pro
 
 // ── Production seams (used when FreePortDeps are not injected) ───────────────
 
-/** Which PID (if any) holds the port, via lsof. */
+/** Which PID (if any) LISTENS on the port, via lsof.
+ *  #2012: `-sTCP:LISTEN` is load-bearing. Plain `lsof -ti :P` lists every
+ *  process with a socket on P, clients included. The first PID was often a
+ *  client (VS Code), so a reclaim saw "foreign process" and boot failed. */
 export function defaultPidOnPort(port: number): number | undefined {
   try {
-    const out = execSync(`lsof -ti :${port}`, { timeout: 5000 }).toString().trim();
+    const out = execSync(`lsof -ti :${port} -sTCP:LISTEN`, { timeout: 5000 }).toString().trim();
     const first = out.split("\n")[0]?.trim();
     return first && /^\d+$/.test(first) ? parseInt(first, 10) : undefined;
   } catch {

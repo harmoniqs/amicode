@@ -85,6 +85,7 @@ describe("every suite that spawns fake_serve.mjs reaps it (#1782)", () => {
       .filter((f) => f.endsWith(".test.ts") && f !== "fake_serve_reaper.test.ts")
       .filter((f) => readFileSync(join(dir, f), "utf8").includes("fake_serve.mjs"));
     expect(spawners.sort()).toEqual([
+      "server_boot_race.test.ts",
       "server_daemonize.test.ts",
       "server_detach.test.ts",
       "server_manager.test.ts",
