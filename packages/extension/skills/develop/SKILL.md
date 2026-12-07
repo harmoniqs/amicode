@@ -185,6 +185,12 @@ Engine-specific bindings stay engine-side; this skill names the role. A session 
 
 A cast that returns **empty** — state `completed`, zero output: no commits, no structured return — is a **cast death**, not an outcome. The empty return carries no information, including about the brief: verify from the worktree artifacts (commits, status, file mtimes), record the death in the ledger with that evidence, and recast the same brief. Three observed instances in one campaign all succeeded first-try on the recast — the brief was not the cause (finding F33).
 
+### Transport failures (resume before you re-cast)
+
+A cast can fail because of the network, not because of the slice. The child then returns `state=error` with its `task_id` and a receipt (`reason: "error"`: files touched, last todo, last error). The error names a transport cause, such as a TLS, socket or timeout code.
+
+Resume that cast by its `task_id` before any re-cast: call the task tool again with the `task_id` and a prompt such as "continue where you left off". A resume keeps the child's work. A re-cast throws it away. Re-cast only when the resume fails for a reason that belongs to the slice. Record the transport failure and the resume in the ledger.
+
 ### Terminal state per unit
 
 - **AFK** parent → the ready PR auto-merges (gated on CI where the repo has it); the parent issue closes on merge → the board's "Item closed" workflow moves its card to **Done** (never set manually).

@@ -289,3 +289,29 @@ describe("the research skill carries the live campaign dashboard contract (#2144
     expect(card).not.toContain("campaign dashboard widget refresh");
   });
 });
+
+// #1969 item 4: a cast that failed on transport (not on the slice) is resumed by
+// its task_id before any re-cast — in both mode skills and both agent cards.
+describe("transport-failed casts resume before they re-cast (#1969)", () => {
+  const files = [
+    ["develop skill", join(SKILLS, "develop", "SKILL.md")],
+    ["research skill", join(SKILLS, "research", "SKILL.md")],
+    ["develop card", join(MODES, "develop", "card.md")],
+    ["research card", join(MODES, "research", "card.md")],
+  ] as const;
+  for (const [name, path] of files) {
+    it(`the ${name} says to resume a transport failure by task_id before a re-cast`, () => {
+      const text = readFileSync(path, "utf8");
+      expect(text).toMatch(/transport/i);
+      expect(text).toMatch(/task_id/);
+      expect(text).toMatch(/before (any )?re-?cast/i);
+    });
+  }
+  it("the legacy agents/ cards stay byte-identical to the mode cards", () => {
+    for (const mode of ["develop", "research"]) {
+      expect(readFileSync(join(EXT, "agents", `${mode}.md`), "utf8")).toBe(
+        readFileSync(join(MODES, mode, "card.md"), "utf8"),
+      );
+    }
+  });
+});

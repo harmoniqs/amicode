@@ -326,6 +326,101 @@ describe("tool.task", () => {
     }),
   )
 
+  // #1969: a child that died on a transport error (not at its step limit) used to
+  // return only task_id and its prose. The parent also needs the receipt — files
+  // touched, last todo, last error — so it can resume instead of re-casting.
+  it.instance("execute attaches a receipt to a child that failed on a transport error", () =>
+    Effect.gen(function* () {
+      const { chat, assistant } = yield* seed()
+      const tool = yield* TaskTool
+      const def = yield* tool.init()
+      const promptOps: TaskPromptOps = {
+        ...stubOps(),
+        prompt: (input) =>
+          Effect.sync(() => {
+            const out = reply(input, "partial analysis")
+            const done = (toolName: string, args: Record<string, unknown>) =>
+              ({
+                id: PartID.ascending(),
+                messageID: out.info.id,
+                sessionID: input.sessionID,
+                type: "tool",
+                callID: toolName,
+                tool: toolName,
+                state: { status: "completed", input: args, output: "", title: "", metadata: {}, time: { start: 0, end: 1 } },
+              }) as unknown as SessionV1.WithParts["parts"][number]
+            return {
+              info: {
+                ...out.info,
+                finish: undefined,
+                error: new SessionV1.APIError({
+                  message: "ERR_TLS_CERT_ALTNAME_INVALID fetching bedrock-runtime.us-east-1.amazonaws.com",
+                  isRetryable: true,
+                }).toObject(),
+              } as SessionV1.WithParts["info"],
+              parts: [
+                ...out.parts,
+                done("edit", { filePath: "/w/src/a.ts" }),
+                done("todowrite", { todos: [{ content: "wire it", status: "in_progress" }] }),
+              ],
+            }
+          }),
+      }
+
+      const exit = yield* Effect.exit(
+        def.execute(
+          { description: "implement slice", prompt: "implement", subagent_type: "general" },
+          {
+            sessionID: chat.id,
+            messageID: assistant.id,
+            agent: "build",
+            abort: new AbortController().signal,
+            extra: { promptOps },
+            messages: [],
+            metadata: () => Effect.void,
+            ask: () => Effect.void,
+          },
+        ),
+      )
+
+      expect(Exit.isFailure(exit)).toBe(true)
+      const sessions = yield* Session.Service
+      const kids = yield* sessions.children(chat.id)
+      const text = Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : ""
+      expect(text).toContain(`task_id="${kids[0]!.id}"`)
+      expect(text).toContain("partial analysis")
+      const receipt = ExhaustedReceipt.parse(text)
+      expect(receipt?.reason).toBe("error")
+      expect(receipt?.task_id).toBe(kids[0]!.id)
+      expect(receipt?.files_touched).toEqual(["/w/src/a.ts"])
+      expect(receipt?.last_todo).toEqual([{ content: "wire it", status: "in_progress" }])
+      expect(receipt?.last_error).toContain("ERR_TLS_CERT_ALTNAME_INVALID")
+    }),
+  )
+
+  // A clean child gets no receipt.
+  it.instance("execute adds no receipt to a clean child", () =>
+    Effect.gen(function* () {
+      const { chat, assistant } = yield* seed()
+      const tool = yield* TaskTool
+      const def = yield* tool.init()
+      const result = yield* def.execute(
+        { description: "clean", prompt: "go", subagent_type: "general" },
+        {
+          sessionID: chat.id,
+          messageID: assistant.id,
+          agent: "build",
+          abort: new AbortController().signal,
+          extra: { promptOps: stubOps() },
+          messages: [],
+          metadata: () => Effect.void,
+          ask: () => Effect.void,
+        },
+      )
+      expect(ExhaustedReceipt.parse(result.output)).toBeUndefined()
+    }),
+  )
+
   it.instance("execute resumes an existing task session from task_id", () =>
     Effect.gen(function* () {
       const sessions = yield* Session.Service
