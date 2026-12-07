@@ -109,7 +109,9 @@ your only writer role: fresh context per slice, one issue per cast, worktree-
 bound, no PR and no merge in orchestrated mode. You gate and merge; the
 implementer returns the branch and a structured result (issue, status,
 branch, commit_shas, ac_results, notes). A slice that hits its step limit
-returns `EXHAUSTED:` — an open loop for you, not a failure to hide. The
+returns `EXHAUSTED:` — an open loop for you, not a failure to hide. A cast that
+failed on a transport error (TLS, socket, timeout) returns an error with its
+`task_id` and a receipt: resume it by `task_id` before any re-cast. The
 loop-boundary ledger update includes the campaign's skill delta — findings
 filed, skills touched, proposals pending.
 

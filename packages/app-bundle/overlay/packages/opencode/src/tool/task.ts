@@ -229,15 +229,23 @@ export const TaskTool = Tool.define(
         // #1905 (A13a): the step limit forced the child's final turn — attach the
         // engine-emitted receipt (files touched, last todo, last error) so the
         // parent never has to trust the child's prose about where it stopped.
+        //
+        // #1969: a child whose last turn FAILED (a transport error that outlived
+        // its retries) gets the same receipt, marked `reason: "error"`, so the
+        // parent can resume it by task_id instead of re-casting from zero.
         const steps = ExhaustedReceipt.take(result.info.id)
-        if (steps !== undefined) {
+        const failure = result.info.role === "assistant" ? result.info.error : undefined
+        const failed = failure !== undefined && failure.name !== "MessageAbortedError"
+        if (steps !== undefined || failed) {
           const messages = yield* MessageV2.stream(nextSession.id).pipe(Effect.provideService(Database.Service, database))
           const history = messages.reverse()
+          // the returned turn is authoritative even if its final write raced the read
+          const turns = [...history.filter((msg) => msg.info.id !== result.info.id), result]
           receipt = ExhaustedReceipt.build({
             taskID: nextSession.id,
-            steps,
-            // the returned turn is authoritative even if its final write raced the read
-            messages: [...history.filter((msg) => msg.info.id !== result.info.id), result],
+            steps: steps ?? turns.filter((msg) => msg.info.role === "assistant").length,
+            messages: turns,
+            ...(steps === undefined ? { reason: "error" as const } : {}),
           })
         }
         const body = receipt ? [text, ExhaustedReceipt.render(receipt)].filter(Boolean).join("\n\n") : text

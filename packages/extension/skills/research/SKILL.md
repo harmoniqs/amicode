@@ -295,6 +295,9 @@ a critic's arithmetic is never trusted over the test file's machine-pinned liter
   ledger is lying; refresh it before acting on it.
 - **EXHAUSTED debriefs** — an experimenter that hit its step cap reports `EXHAUSTED:`;
   that's an open loop in §5, never an outcome in §2.
+- **Transport failures** — a cast that failed on the network (a TLS, socket or timeout
+  code), not on the experiment, returns `state=error` with its `task_id` and a receipt
+  (`reason: "error"`). Resume it by `task_id` before any re-cast; a resume keeps the work.
 - **Summary drift** — after each compaction, the audit in §9 is the check that the summary
   still points HERE rather than becoming a competing source of truth.
 - **The silent no-op edit** — programmatic edits that report success but never matched

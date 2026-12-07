@@ -93,7 +93,8 @@ test suite, it is an experiment and needs a reviewed spec.
 
 **Failure modes** — the thin brief (briefs point at files), the stale ledger
 (if §3 is older than the disk, refresh before acting), `EXHAUSTED:` debriefs
-(open loops, never outcomes), summary drift (the §9 audit after every
+(open loops, never outcomes), transport-failed casts (resume by `task_id`
+before any re-cast; the receipt shows where it stopped), summary drift (the §9 audit after every
 compaction).
 
 ## Posture honesty

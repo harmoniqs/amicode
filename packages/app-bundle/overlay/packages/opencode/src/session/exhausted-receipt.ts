@@ -14,6 +14,11 @@ export interface Receipt {
   last_todo?: unknown
   last_error?: string
   task_id: string
+  // #1969: set only on a receipt for a child that FAILED (a transport error that
+  // outlived its retries, an auth failure, ...) rather than reached its step
+  // limit. `exhausted` stays true — "the run ended before it finished" — so
+  // existing parsers keep working; a step-limit receipt has no `reason`.
+  reason?: "error"
 }
 
 // assistant messageID -> step count at which the step limit forced it. Bounded:
@@ -37,7 +42,12 @@ export function take(messageID: string) {
 }
 
 // `messages` in chronological order (oldest first).
-export function build(input: { taskID: string; steps: number; messages: SessionV1.WithParts[] }): Receipt {
+export function build(input: {
+  taskID: string
+  steps: number
+  messages: SessionV1.WithParts[]
+  reason?: "error"
+}): Receipt {
   const tools = input.messages
     .flatMap((msg) => msg.parts)
     .filter((part): part is SessionV1.ToolPart => part.type === "tool")
@@ -51,6 +61,7 @@ export function build(input: { taskID: string; steps: number; messages: SessionV
     ...(todo && todo.state.status === "completed" ? { last_todo: todo.state.input.todos } : {}),
     ...(error ? { last_error: error } : {}),
     task_id: input.taskID,
+    ...(input.reason ? { reason: input.reason } : {}),
   }
 }
 

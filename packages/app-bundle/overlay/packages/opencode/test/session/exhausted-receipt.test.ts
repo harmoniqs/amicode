@@ -69,6 +69,15 @@ describe("ExhaustedReceipt", () => {
     expect(receipt.last_error).toBe("APIError: Too Many Requests")
   })
 
+  test("reason 'error' is carried only when given (step-limit receipts keep their shape, #1969)", () => {
+    const base = { taskID: "ses_child", steps: 2, messages: [message("msg_1", [])] }
+    expect(ExhaustedReceipt.build(base)).not.toHaveProperty("reason")
+    const failed = ExhaustedReceipt.build({ ...base, reason: "error" })
+    expect(failed.reason).toBe("error")
+    expect(failed.exhausted).toBe(true)
+    expect(ExhaustedReceipt.parse(ExhaustedReceipt.render(failed))).toEqual(failed)
+  })
+
   test("render → parse round-trips and ignores text without a receipt", () => {
     const receipt = ExhaustedReceipt.build({ taskID: "ses_child", steps: 4, messages: [] })
     expect(receipt).toEqual({ exhausted: true, steps: 4, files_touched: [], task_id: "ses_child" })
