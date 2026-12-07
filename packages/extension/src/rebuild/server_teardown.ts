@@ -144,7 +144,8 @@ function defaultPidOnPort(port: number): number | undefined {
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { execSync } = require("node:child_process") as typeof import("node:child_process");
-    const out = execSync(`lsof -ti :${port}`, { timeout: 5000 }).toString().trim();
+    // #2012: listeners only. A client of the port is not its holder.
+    const out = execSync(`lsof -ti :${port} -sTCP:LISTEN`, { timeout: 5000 }).toString().trim();
     const first = out.split("\n")[0]?.trim();
     if (first && /^\d+$/.test(first)) return parseInt(first, 10);
     return undefined;

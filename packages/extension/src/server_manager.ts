@@ -92,10 +92,23 @@ export class ServerManager {
     return this._ready;
   }
 
+  /** The start() that is in flight, if any (#2012). stop() waits for it. */
+  private starting?: Promise<URL>;
+
   async start(): Promise<URL> {
-    if (this.child || this._running) {
+    if (this.child || this._running || this.starting) {
       throw new Error("opencode server already running");
     }
+    const run = this.doStart();
+    this.starting = run;
+    try {
+      return await run;
+    } finally {
+      if (this.starting === run) this.starting = undefined;
+    }
+  }
+
+  private async doStart(): Promise<URL> {
     // #1760 P4: the reserved hub port guard at the spawn choke point. A
     // configured pin in 4094-4097 is refused (0 → a picked free port) with a
     // named log line — the extension never owns the hub plane's ports, and an
@@ -183,7 +196,7 @@ export class ServerManager {
     const ready = await waitForHealth(`http://127.0.0.1:${port}/`, 30_000, password ? serverAuthHeader(password) : undefined);
     if (!ready) {
       this.opts.channel.appendLine(`[server] opencode did not become healthy within 30s`);
-      await this.stop();
+      await this.kill(); // not stop(): stop() waits for this very start (#2012)
       throw new Error("opencode failed to start within 30s — check the 'Amicode — opencode' output channel");
     }
     this._ready = true;
@@ -264,6 +277,15 @@ export class ServerManager {
    *  then free the port IFF our server still holds it (covers a not-yet-known
    *  PID or a missed kill, and never touches a foreign holder). */
   async stop(): Promise<void> {
+    // #2012: a stop() while a start() is in flight cannot kill the server (its
+    // PID is not known yet). It used to return at once, and the next start()
+    // spawned a second server on the same port and database. Wait for the
+    // start to settle, then kill what it spawned.
+    if (this.starting) await this.starting.catch(() => undefined);
+    await this.kill();
+  }
+
+  private async kill(): Promise<void> {
     this.stopTailing();
 
     if (this._daemonized) {

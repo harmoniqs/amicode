@@ -6,6 +6,7 @@ import {
   type HandshakeRecord,
 } from "./server_handshake";
 import { serverAuthHeader } from "./server_auth";
+import { defaultPidOnPort } from "./server_daemonize";
 
 // ============================================================================
 // Server lifecycle — adopt-or-spawn (#1145, ADR 0020)
@@ -574,16 +575,10 @@ export function buildLiveDeps(
   };
 }
 
-/** Which PID (if any) holds the port, via lsof. */
+/** Which PID (if any) LISTENS on the port. Same probe as the daemonize
+ *  module: a client of the port is never the holder (#2012). */
 function pidHoldingPort(port: number): number | undefined {
-  try {
-    const { execSync } = require("node:child_process") as typeof import("node:child_process");
-    const out = execSync(`lsof -ti :${port}`, { timeout: 5000 }).toString().trim();
-    const first = out.split("\n")[0]?.trim();
-    return first && /^\d+$/.test(first) ? parseInt(first, 10) : undefined;
-  } catch {
-    return undefined;
-  }
+  return defaultPidOnPort(port);
 }
 
 /** Is this PID one of OUR opencode servers? Reads its command line. */
