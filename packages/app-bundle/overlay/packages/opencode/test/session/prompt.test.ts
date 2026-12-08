@@ -1055,6 +1055,59 @@ it.instance(
   10_000,
 )
 
+// #2126: a user message sent while a subagent task runs must not cancel the task.
+// The message queues behind the running turn; only an explicit cancel stops it.
+it.instance(
+  "a user message sent while a task tool runs does not cancel the task",
+  () =>
+    Effect.gen(function* () {
+      const { llm } = yield* useServerConfig(providerCfg)
+      const prompt = yield* SessionPrompt.Service
+      const sessions = yield* Session.Service
+      const chat = yield* sessions.create({
+        title: "Pinned",
+        permission: [{ permission: "*", pattern: "*", action: "allow" }],
+      })
+      yield* llm.tool("task", {
+        description: "long job",
+        prompt: "work for a long time",
+        subagent_type: "general",
+      })
+      yield* llm.hang
+      yield* user(chat.id, "start the job")
+
+      const fiber = yield* prompt.loop({ sessionID: chat.id }).pipe(Effect.forkChild)
+      const taskPart = Effect.gen(function* () {
+        const msgs = yield* MessageV2.filterCompactedEffect(chat.id)
+        const assistant = msgs.findLast((item) => item.info.role === "assistant" && item.info.agent === "build")
+        return assistant?.parts.find((part): part is SessionV1.ToolPart => part.type === "tool" && part.tool === "task")
+      })
+
+      yield* pollWithTimeout(
+        Effect.gen(function* () {
+          const tool = yield* taskPart
+          if (tool?.state.status === "running" && tool.state.metadata?.sessionId) return tool
+        }),
+        "timed out waiting for the running task",
+      )
+
+      // the user asks a status question while the task runs
+      const second = yield* prompt
+        .prompt({ sessionID: chat.id, agent: "build", parts: [{ type: "text", text: "how is it going?" }] })
+        .pipe(Effect.forkChild)
+      yield* Effect.sleep(Duration.millis(500))
+
+      const after = yield* taskPart
+      expect(after?.state.status).toBe("running")
+
+      // an explicit cancel still stops it
+      yield* prompt.cancel(chat.id)
+      yield* Fiber.await(fiber)
+      yield* Fiber.interrupt(second)
+    }),
+  15_000,
+)
+
 // #1905 (A13a): the receipt is engine-emitted — the parent parses it out of the
 // task result; it never depends on the child's prose.
 const EXHAUSTED_RECEIPT = /<exhausted_receipt>\n```json\n([\s\S]*?)\n```\n<\/exhausted_receipt>/
