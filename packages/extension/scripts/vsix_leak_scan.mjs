@@ -9,8 +9,11 @@
 //   - agents/.seed-provenance.json     (machine-provenance records: dev-only,
 //   - agents/.deploy-receipt.json       read from the dev checkout, never from
 //                                       the installed extension)
-//   - a shipped TEXT file containing a developer-machine string
-//     (MACHINE_STRINGS below), unless that exact occurrence is named in
+//   - a `skills/*/SKILL.md` whose surface is not `public`           (#2112:
+//                                       entitled content is served, never shipped)
+//   - a shipped TEXT file containing ANY absolute home-directory path or ANY
+//     user@host stamp (#2112, generic: not a list of known names), or a
+//     developer-machine string (MACHINE_STRINGS below), unless that exact occurrence is named in
 //     scripts/vsix_leak_allowlist.txt — the visible-debt list, one line per
 //     occurrence. Binary files (NUL in the first 8 KiB) are not scanned.
 //
@@ -30,6 +33,54 @@ const ALLOWLIST = join(PKG_ROOT, "scripts", "vsix_leak_allowlist.txt");
 // hardcoded company-vault name — tracked debt, every occurrence allowlisted.
 export const MACHINE_STRINGS = ["/home/aaron", "/Users/aaron", "erlich", "vault-aaron", '"armonissima"'];
 export const FORBIDDEN_FILES = ["agents/.seed-provenance.json", "agents/.deploy-receipt.json"];
+
+// #2112 — GENERIC rules. The fixed list above names one developer's paths; a
+// reverse-engineering agent reads every other developer's just as easily. So the
+// scan also fails on ANY absolute home-directory path and ANY user@host stamp.
+//
+// Home path: `/home/<name>/`, `/Users/<name>/`, `C:\Users\<name>\` or
+// `C:/Users/<name>/`. A placeholder name (documentation, templates) is not a
+// person, so it is exempt: see PLACEHOLDER_USERS.
+const HOME_PATH_RE = /(?:\/home\/|\/Users\/|[A-Za-z]:[\\/]Users[\\/])([A-Za-z0-9._-]*[A-Za-z0-9][A-Za-z0-9._-]*)[\\/]/g; // the name needs a letter or digit: `/home/.../` is a placeholder
+export const PLACEHOLDER_USERS = new Set(["user", "username", "you", "me", "name", "yourname", "example", "someone", "shared", "public", "default"]);
+
+// user@host stamp: a bare host (`erlich`, `desktop-4f2`) or a local-network host
+// (`macbook.local`). An e-mail address or a git remote has a real domain
+// (`noreply@anthropic.com`, `git@github.com`) and does not match; an npm tag or a
+// version (`typescript@latest`, `react@18.2.0`) is exempt by name.
+const USER_AT_HOST_RE = /(?<![A-Za-z0-9._@/+-])[A-Za-z_][A-Za-z0-9._-]{0,31}@([A-Za-z][A-Za-z0-9-]{1,62}(?:\.(?:local|lan|home|internal|localdomain))?)(?![A-Za-z0-9.@-])/g;
+export const NPM_TAGS = new Set(["latest", "next", "beta", "alpha", "canary", "rc", "dev", "nightly", "stable", "lts", "main", "master"]);
+
+/** Skill surfaces that never ship: the in-repo library is `public` only (#2112,
+ *  ADR-0011 amendment 2026-12). `entitled` content is served, not shipped;
+ *  `internal` content lives in the vault. */
+export const SHIPPED_SKILL_SURFACES = new Set(["public"]);
+
+/** A `skills/<name>/SKILL.md` whose frontmatter surface is not `public`. */
+export function skillSurfaceViolation(file, content) {
+  if (!/^skills\/[^/]+\/SKILL\.md$/.test(file)) return undefined;
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
+  if (lines[0]?.trim() !== "---") return undefined;
+  const end = lines.indexOf("---", 1);
+  if (end < 0) return undefined;
+  for (const l of lines.slice(1, end)) {
+    const m = l.match(/^surface:\s*(\S+)\s*$/);
+    if (m && !SHIPPED_SKILL_SURFACES.has(m[1])) return { file, kind: "non-public-skill" };
+  }
+  return undefined;
+}
+
+/** Generic hits on one line: [{ kind, match }]. */
+function genericHits(text) {
+  const out = [];
+  for (const m of text.matchAll(HOME_PATH_RE)) {
+    if (!PLACEHOLDER_USERS.has(m[1].toLowerCase())) out.push({ kind: "home-path", match: m[0] });
+  }
+  for (const m of text.matchAll(USER_AT_HOST_RE)) {
+    if (!NPM_TAGS.has(m[1].toLowerCase())) out.push({ kind: "user-at-host", match: m[0] });
+  }
+  return out;
+}
 
 /** The would-be VSIX file list, relative to extDir (vsce's own selection).
  *  `ignoreFile` swaps in an alternative .vscodeignore (the gate's own test
@@ -56,11 +107,16 @@ export function parseAllowlist(text) {
 /** Machine-string hits in one file's text, minus allowlisted occurrences. */
 export function scanContent(file, content, allow = []) {
   const needles = allow.filter((a) => a.file === file).map((a) => a.needle);
-  return content.split("\n").flatMap((text, i) =>
-    MACHINE_STRINGS.filter((m) => text.includes(m))
-      .filter(() => !needles.some((n) => text.includes(n)))
-      .map((match) => ({ file, kind: "machine-string", match, line: i + 1, text: text.trim().slice(0, 200) })),
-  );
+  return content.split("\n").flatMap((text, i) => {
+    if (needles.some((n) => text.includes(n))) return [];
+    const named = MACHINE_STRINGS.filter((m) => text.includes(m));
+    // A generic hit that overlaps a named machine string is the same finding.
+    const generic = genericHits(text).filter((g) => !named.some((m) => g.match.includes(m) || m.includes(g.match)));
+    return [
+      ...named.map((match) => ({ file, kind: "machine-string", match, line: i + 1, text: text.trim().slice(0, 200) })),
+      ...generic.map((g) => ({ file, kind: g.kind, match: g.match, line: i + 1, text: text.trim().slice(0, 200) })),
+    ];
+  });
 }
 
 /** Full gate: list + path rules + content rules. */
@@ -77,7 +133,9 @@ export function scanShipped(extDir = PKG_ROOT, opts = {}) {
     if (!existsSync(abs) || !statSync(abs).isFile()) return [];
     const buf = readFileSync(abs);
     if (buf.subarray(0, 8192).includes(0)) return [];
-    return scanContent(file, buf.toString("utf8"), allow);
+    const text = buf.toString("utf8");
+    const skill = skillSurfaceViolation(file, text);
+    return [...(skill ? [skill] : []), ...scanContent(file, text, allow)];
   });
   return { files, violations: [...pathViolations, ...contentViolations] };
 }

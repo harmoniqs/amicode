@@ -42,3 +42,12 @@ tsconfig.json
 # extension — the runtime readers of <extensionPath>/agents take *.md only.
 agents/.seed-provenance.json
 agents/.deploy-receipt.json
+# #2112 — internal runbooks and checklists are dev-only: they name private
+# repositories and checkout paths (FLEET_BETA.md), and nothing in the installed
+# extension reads them (their readers are dev scripts: scripts/install.sh,
+# scripts/fleet_beta_smoke.mjs). DISTILLER.md, CONTRACT.md and AGENTS.md ship:
+# the extension reads them at run time.
+TESTING.md
+RUNBOOK.md
+FLEET_BETA.md
+DEMO_CHECKLIST.md

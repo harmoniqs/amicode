@@ -7,7 +7,7 @@ import { describe, it, expect } from "vitest";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { listShippedFiles, scanShipped, scanContent, parseAllowlist } from "../scripts/vsix_leak_scan.mjs";
+import { listShippedFiles, scanShipped, scanContent, parseAllowlist, skillSurfaceViolation } from "../scripts/vsix_leak_scan.mjs";
 
 const EXT = join(__dirname, "..");
 
@@ -70,5 +70,84 @@ describe("vsix leak gate (#2095)", () => {
       { file: "bin/dist/amico.js", kind: "machine-string", match: "/Users/aaron", line: 2, text: 'const root = "/Users/aaron/x";' },
     ]);
     expect(scanContent("bin/dist/other.js", 'x = "erlich"', allow)).toHaveLength(1);
+  });
+});
+
+// ── #2112: generic rules, entitled skills, runbooks ──────────────────────────
+// Anything in the VSIX is public. The scan no longer relies on one developer's
+// names: ANY home-directory path and ANY user@host stamp fails, an entitled or
+// internal skill never ships, and the internal runbooks stay out of the package.
+describe("vsix leak gate — generic rules (#2112)", () => {
+  const hits = (text: string) => scanContent("bin/dist/x.js", text, []).map((h) => h.kind);
+
+  it("fails on any absolute home-directory path, not only one developer's", () => {
+    expect(hits('root = "/home/jane/projects"')).toHaveLength(1);
+    expect(hits('root = "/Users/jane/Desktop/x"')).toHaveLength(1);
+    expect(hits(String.raw`root = "C:\Users\jane\AppData"`)).toHaveLength(1);
+    expect(hits('root = "C:/Users/jane/AppData"')).toHaveLength(1);
+  });
+
+  it("allows a home path with a placeholder user, and paths that are not home paths", () => {
+    expect(hits('doc = "/home/user/project"')).toEqual([]);
+    expect(hits('doc = "/Users/you/project"')).toEqual([]);
+    expect(hits('doc = "~/.amico/ops"')).toEqual([]);
+    expect(hits('doc = "/usr/local/bin"')).toEqual([]);
+    expect(hits('doc = "/home/"')).toEqual([]);
+    expect(hits('doc = "/home/.../demos/x"')).toEqual([]); // an ellipsis is a placeholder
+  });
+
+  it("fails on a user@host stamp (no domain, or a local-network suffix)", () => {
+    expect(hits('"deployed_by": "jane@desktop-4f2"')).toHaveLength(1);
+    expect(hits('"deployed_by": "jane@erlich"')).toHaveLength(1);
+    expect(hits('"deployed_by": "jane@macbook.local"')).toHaveLength(1);
+  });
+
+  it("allows e-mail addresses, git remotes, and package tags", () => {
+    expect(hits("Co-Authored-By: Claude <noreply@anthropic.com>")).toEqual([]);
+    expect(hits("remote = git@github.com:org/repo.git")).toEqual([]);
+    expect(hits("npx typescript@latest")).toEqual([]);
+    expect(hits("dep = react@18.2.0")).toEqual([]);
+  });
+
+  it("an allowlist entry still permits exactly one named occurrence of a generic hit", () => {
+    const allow = parseAllowlist('bin/dist/x.js | "/home/ci/work"  # reason\n');
+    expect(scanContent("bin/dist/x.js", 'a = "/home/ci/work"\nb = "/home/jane/x"', allow)).toHaveLength(1);
+  });
+});
+
+describe("vsix leak gate — skills and runbooks (#2112)", () => {
+  it("flags an entitled or internal skill, and passes a public one", () => {
+    const fm = (surface: string) => `---\nname: x\nsurface: ${surface}\n${surface === "entitled" ? "entitlement: issimo\n" : ""}---\nbody\n`;
+    expect(skillSurfaceViolation("skills/x/SKILL.md", fm("entitled"))).toEqual({ file: "skills/x/SKILL.md", kind: "non-public-skill" });
+    expect(skillSurfaceViolation("skills/x/SKILL.md", fm("internal"))).toEqual({ file: "skills/x/SKILL.md", kind: "non-public-skill" });
+    expect(skillSurfaceViolation("skills/x/SKILL.md", fm("public"))).toBeUndefined();
+    expect(skillSurfaceViolation("skills/x/notes.md", fm("entitled"))).toBeUndefined();
+  });
+
+  it("a planted entitled skill in the package fails the gate", () => {
+    const dir = join(EXT, "skills", "__leak_probe_entitled");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "SKILL.md"), "---\nname: __leak_probe_entitled\nsurface: entitled\nentitlement: issimo\n---\nbody\n");
+    try {
+      expect(scanShipped(EXT).violations).toContainEqual({ file: "skills/__leak_probe_entitled/SKILL.md", kind: "non-public-skill" });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("the internal runbooks stay out of the package; the runtime files stay in", () => {
+    const files = listShippedFiles(EXT);
+    for (const f of ["TESTING.md", "RUNBOOK.md", "FLEET_BETA.md", "DEMO_CHECKLIST.md"]) {
+      expect(files, f).not.toContain(f);
+    }
+    for (const f of ["DISTILLER.md", "CONTRACT.md", "AGENTS.md", "THIRD_PARTY_LICENSES.md", "README.md"]) {
+      expect(files, f).toContain(f);
+    }
+  }, 60_000);
+
+  it("the bundled demo run names no absolute developer path", () => {
+    const toml = readFileSync(join(EXT, "demo", "run", "run.toml"), "utf8");
+    expect(toml).not.toMatch(/\/Users\/|\/home\/|[A-Za-z]:[\/]/);
+    expect(toml).toMatch(/^script_path = "templates\/solve_template\.jl"$/m);
   });
 });

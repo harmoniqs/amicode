@@ -3803,7 +3803,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
         return;
       }
       try {
-        const runDir = stageDemoRun(demoDir, runsRoot);
+        const runDir = stageDemoRun(demoDir, runsRoot, ctx.extensionPath);
         runsManager?.pokeDiscovery();
         runsManager?.selectRun(path.basename(runDir));
         runsChannel.appendLine(`[demo] replayed → ${runDir}`);

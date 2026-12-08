@@ -179,23 +179,20 @@ describe.skipIf(!existsSync(VSIX) && !REQUIRE_VSIX)("packaged VSIX contains runt
 // §A1 / ADR-0011, amicode#614 — re-homed from the vendored bundle to the in-repo
 // dir). The public/private boundary is now the REPO boundary; these tests red if
 // an internal-surfaced skill ever lands in the shipped library, at source rather
-// than at extract. The shipped library admits the two shipping tiers — public
-// (loads for all) and entitled (stages only for entitled sessions; must carry a
-// non-empty entitlement code) — and still hard-refuses `internal`.
+// than at extract. #2112: the shipped library admits ONE tier, public. Entitled
+// content is served, never shipped (anything in the VSIX is public). Internal
+// content lives in the vault. The entitled-tier machinery stays in the code and
+// is pinned by fixture skills, not by shipped ones.
 const SKILLS_DIR = join(__dirname, "..", "skills");
 describe("in-repo skill library — repo-boundary leak guard (ADR-0003 as amended by ADR-0011)", () => {
-  it("every shipped SKILL.md carries surface: public or entitled (entitled needs its entitlement code) — the library never ships internal (AC4)", () => {
+  it("every shipped SKILL.md carries surface: public — the library never ships entitled or internal (AC4, #2112)", () => {
     const offenders: string[] = [];
     for (const name of readdirSync(SKILLS_DIR)) {
       const p = join(SKILLS_DIR, name, "SKILL.md");
       if (!existsSync(p)) continue;
       const m = readFileSync(p, "utf8").match(/^---\n([\s\S]*?)\n---/);
       const surface = m?.[1].match(/^surface:\s*(\S+)/m)?.[1];
-      // raw-value capture + quote-strip: `entitlement: ""` must read as EMPTY
-      // (the resolver refuses it at runtime; the guard must agree)
-      const entitlement = m?.[1].match(/^entitlement:\s*(.*)$/m)?.[1]?.trim().replace(/^["']|["']$/g, "").trim();
-      const ok = surface === "public" || (surface === "entitled" && !!entitlement);
-      if (!ok) offenders.push(`${name} (surface=${surface ?? "MISSING"}${surface === "entitled" ? ", entitlement MISSING" : ""})`);
+      if (surface !== "public") offenders.push(`${name} (surface=${surface ?? "MISSING"})`);
     }
     expect(offenders, `non-shippable skills in the shipped library: ${offenders.join(", ")}`).toEqual([]);
   });

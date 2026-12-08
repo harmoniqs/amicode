@@ -134,13 +134,12 @@ export function headRelation(headSha, baselineSha, headIsAncestor, baselineIsAnc
 
 // ── The deploy manifest (#992 slice 2) ──────────────────────────────────────
 // Pure builder: the script supplies observed values; the shape is contract.
-export function buildDeployManifest({ commit, branch, dirty, overrideReason, builtAt, deployedBy }) {
+export function buildDeployManifest({ commit, branch, dirty, overrideReason, builtAt }) {
   return {
     commit, // full sha of the tree the dist was built from
     branch,
     dirty, // whether the tree had uncommitted changes at build time
     override_reason: overrideReason ?? null,
     built_at: builtAt, // ISO timestamp
-    deployed_by: deployedBy, // user@host
   };
 }

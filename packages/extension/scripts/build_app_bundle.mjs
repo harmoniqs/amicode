@@ -24,8 +24,9 @@
 // DEFAULT BRANCH, resolved from the remote — the dev workflow's integration
 // trunk, not the literal "main") or the tree is dirty, and when the tree is
 // missing a #964 known-fixed hunk. Every deploy stamps
-// dist-app/deploy.json {commit, branch, dirty, override_reason, built_at,
-// deployed_by} so the served dist always traces to a recorded commit.
+// dist-app/deploy.json {commit, branch, dirty, override_reason, built_at}
+// so the served dist always traces to a recorded commit. It carries no user name
+// or host name: it ships in the VSIX, and anything in the VSIX is public (#2112).
 // EXCEPTION: under CI (the vsix-gate's packaging lane, a merge-ref build that
 // is not a deploy) the stale/dirty checks are advisory and recorded in the
 // manifest; the known-fixes check stays enforcing everywhere.
@@ -43,7 +44,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { hostname, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { withHeapLimit } from "./build_app_heap.mjs";
@@ -194,7 +194,6 @@ const stampDeployManifest = (target, { headSha, dirty, overrideReason }) => {
     dirty,
     overrideReason,
     builtAt: new Date().toISOString(),
-    deployedBy: `${userInfo().username}@${hostname()}`,
   });
   writeFileSync(join(target, "deploy.json"), JSON.stringify(manifest, null, 2) + "\n");
   console.log(`[build:app] stamped deploy.json → commit ${manifest.commit.slice(0, 12)}${manifest.override_reason ? ` (override: ${manifest.override_reason})` : ""}`);
