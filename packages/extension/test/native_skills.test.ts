@@ -87,10 +87,19 @@ describe("stageNativeUserSkills (#1949 §1)", () => {
   });
 
   it("does not stage an entitled skill without its entitlement", () => {
-    const r = stage();
-    // piccolissimo is surface: entitled — no entitlements.toml in the temp HOME
-    expect(r.staged).not.toContain("piccolissimo");
-    expect(fs.existsSync(path.join(r.dir, "piccolissimo"))).toBe(false);
+    // #2147: the library carries no private-package skill any more, so the gate
+    // is pinned with a fixture library. fixture-entitled is surface: entitled —
+    // no entitlements.toml in the temp HOME.
+    const lib = path.join(home, "fixture-lib");
+    writeSkill(lib, "fixture-entitled", "entitled", "entitlement: fixture\n");
+    const r = stage({
+      skillLibraryRoots: [
+        { path: IN_REPO_LIBRARY, surfaces: ["public", "entitled"] },
+        { path: lib, surfaces: ["public", "entitled"] },
+      ],
+    });
+    expect(r.staged).not.toContain("fixture-entitled");
+    expect(fs.existsSync(path.join(r.dir, "fixture-entitled"))).toBe(false);
   });
 
   it("re-staging is idempotent", () => {

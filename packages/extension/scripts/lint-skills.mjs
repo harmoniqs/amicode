@@ -17,10 +17,14 @@
 //                 `~/...armonia-data.../`) → WARNING — the rot-prone class
 //                 (the armonia-aaron-trowbridge rename rotted these once);
 //                 warnings never fail the lint
+//   denylist      the file names a private package from the denylist
+//                 (scripts/lint-skills-denylist.txt, or --denylist <file>).
+//                 The repository is public, so the library is world-readable
+//                 (#2147). Whole word, any case, optional .jl suffix.
 //   agents        unknown `agents:` value — WARNING only (the ontology sweep
 //                 is a later slice); warnings never fail the lint
 //
-//   node scripts/lint-skills.mjs [--dir <skills-root>] [--known <file>] [--json]
+//   node scripts/lint-skills.mjs [--dir <skills-root>] [--known <file>] [--denylist <file>] [--json]
 //
 //   --dir    skills library root (default: this repo's source tree,
 //            packages/extension/skills)
@@ -31,6 +35,8 @@
 //            that referenced path (`skill/SKILL.md:companion:guide.md`) —
 //            unlisted occurrences in the same file still fail. Listed
 //            occurrences are reported as known-warnings, never errors.
+//   --denylist  file of private package names, one per line (default:
+//            scripts/lint-skills-denylist.txt). A missing file exits 2.
 //   --json   machine-readable report on stdout (the dream-side pass consumes
 //            this; findings land in the vault ledger)
 //
@@ -54,7 +60,8 @@ const AGENT_VALUES = new Set([
   "engineer", "pulse-designer",
 ]);
 const SURFACE_VALUES = new Set(["public", "internal", "entitled"]);
-const RULES = ["amico-plugin", "companion", "name", "surface", "vpath"];
+const RULES = ["amico-plugin", "companion", "name", "surface", "vpath", "denylist"];
+const DEFAULT_DENYLIST = path.join(SCRIPT_DIR, "lint-skills-denylist.txt");
 
 // F28 — the known-rotted vault-path idioms: the old ops-repo vault tree, the
 // pre-rename personal vault name, and the retired transcript substrate.
@@ -67,7 +74,7 @@ const VPATH_ERROR_SHAPES = [
 // rotted once already (the armonia-aaron-trowbridge rename), so they warn.
 const VPATH_HOME_RE = /~\/[A-Za-z0-9_/.-]*(vaults|armonia-data)[A-Za-z0-9_/.-]*\//;
 
-const USAGE = `usage: node scripts/lint-skills.mjs [--dir <skills-root>] [--known <file>] [--json]`;
+const USAGE = `usage: node scripts/lint-skills.mjs [--dir <skills-root>] [--known <file>] [--denylist <file>] [--json]`;
 
 function fail(msg) {
   console.error(`lint-skills: ${msg}\n${USAGE}`);
@@ -75,17 +82,18 @@ function fail(msg) {
 }
 
 function parseArgs(argv) {
-  const out = { dir: DEFAULT_DIR, known: null, json: false };
+  const out = { dir: DEFAULT_DIR, known: null, denylist: DEFAULT_DENYLIST, json: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--help" || a === "-h") return { help: true };
     if (a === "--json") out.json = true;
     else if (a === "--dir") out.dir = argv[++i];
     else if (a === "--known") out.known = argv[++i];
+    else if (a === "--denylist") out.denylist = argv[++i];
     else if (a.startsWith("--")) return { error: `unknown flag ${a}` };
     else return { error: `unexpected argument ${a}` };
   }
-  if (out.dir === undefined || out.known === undefined) return { error: "missing value for flag" };
+  if (out.dir === undefined || out.known === undefined || out.denylist === undefined) return { error: "missing value for flag" };
   return out;
 }
 
@@ -111,6 +119,24 @@ function loadKnown(file) {
     else if (parts.length === 3 && parts[2]) set.add(`${parts[0]}:${rule}:${parts[2]}`);
   }
   return set;
+}
+
+// #2147: the private-package denylist, compiled to one case-insensitive,
+// whole-word matcher. A `.jl` suffix needs no handling: `\b` ends at the dot.
+function loadDenylist(file) {
+  let text;
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch (e) {
+    return { error: `cannot read --denylist file: ${e.message}` };
+  }
+  const names = text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("#"));
+  if (names.length === 0) return { names, re: null };
+  const escaped = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return { names, re: new RegExp(`\\b(${escaped.join("|")})\\b`, "i") };
 }
 
 // Conservative companion-path collection: markdown-link targets ending in
@@ -143,7 +169,7 @@ function isResolvable(ref) {
   return true;
 }
 
-function lintSkill(skillDir, relDir) {
+function lintSkill(skillDir, relDir, denylist) {
   const findings = [];
   const file = path.join(skillDir, "SKILL.md");
   const rel = relDir ? path.join(relDir, "SKILL.md") : "SKILL.md";
@@ -206,6 +232,16 @@ function lintSkill(skillDir, relDir) {
     }
   });
 
+  // (3b) private package names (#2147) — the repository is public.
+  if (denylist?.re) {
+    lines.forEach((line, idx) => {
+      const hit = line.match(denylist.re);
+      if (hit) {
+        findings.push({ rel, line: idx + 1, rule: "denylist", severity: "error", msg: `names private package \`${hit[1]}\` — the repository is public; private-package skills live in the team vault (#2147)` });
+      }
+    });
+  }
+
   // (4) dead companion files — resolve inside the skill's own directory only
   for (const { ref, line } of collectCompanionRefs(text)) {
     const cleaned = ref.replace(/^\.\//, "").split("#")[0].trim();
@@ -220,7 +256,7 @@ function lintSkill(skillDir, relDir) {
   return findings;
 }
 
-function lintDir(root) {
+function lintDir(root, denylist) {
   const findings = [];
   let skills = 0;
   const entries = fs.readdirSync(root, { withFileTypes: true });
@@ -229,7 +265,7 @@ function lintDir(root) {
     const skillMd = path.join(root, ent.name, "SKILL.md");
     if (!fs.existsSync(skillMd)) continue; // not a skill dir
     skills++;
-    findings.push(...lintSkill(path.join(root, ent.name), ent.name));
+    findings.push(...lintSkill(path.join(root, ent.name), ent.name, denylist));
   }
   return { findings, skills };
 }
@@ -267,7 +303,10 @@ function main(argv) {
   const known = loadKnown(parsed.known);
   if (known.error) return fail(known.error);
 
-  const { findings, skills } = lintDir(parsed.dir);
+  const denylist = loadDenylist(parsed.denylist);
+  if (denylist.error) return fail(denylist.error);
+
+  const { findings, skills } = lintDir(parsed.dir, denylist);
   const lines = render(findings, known);
   const errors = lines.filter((l) => l.includes(" error: ")).length;
   const warnings = lines.filter((l) => l.includes(" warning: ")).length;
@@ -294,4 +333,4 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   process.exit(main(process.argv.slice(2)));
 }
 
-export { main, lintDir, lintSkill, collectCompanionRefs, isResolvable, loadKnown };
+export { main, lintDir, lintSkill, collectCompanionRefs, isResolvable, loadKnown, loadDenylist };

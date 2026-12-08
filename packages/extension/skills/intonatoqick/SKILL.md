@@ -9,10 +9,10 @@ revision: 1
 # IntonatoQICK — the public QICK hardware backend
 
 > **Status: archived.** `harmoniqs/IntonatoQICK.jl` is archived and was renamed
-> Strumento.jl (`QickBackend` → `StrumentoBackend`, `MockQickSoc` → `MockSoc`,
+> its successor (`QickBackend` → `StrumentoBackend`, `MockQickSoc` → `MockSoc`,
 > `PyQickSoc` → `StrumentoSoc`); the closed-loop seam (`StrumentoBackend` /
 > `StrumentoExperiment`) now lives in Intonato itself (`src/hardware/`), and
-> Intonato 0.5 absorbs the socs too (Strumento.jl retiring). New work targets
+> Intonato 0.5 absorbs the socs too. New work targets
 > `using Intonato`; the recipe below is kept for pinned IntonatoQICK 0.1.0
 > environments. The index caveat applies to both lines.
 
@@ -32,9 +32,8 @@ not push board specifics into Julia.
 
 **Sibling skills** (reference, don't duplicate here): **hardware-loop** owns the full
 closed-loop path — `PulseTuningProblem` → `StrumentoExperiment` → `StrumentoBackend` →
-Strumento.jl → the Python `strumento` side — plus MockSoc-first validation and the
-unattended-loop safety gates; **strumento** owns the board-side tProc-v2 experiment framework
-itself; **intonatissimo** is the entitled tuning-strategy tier (below). This skill stays at
+the board-side Python package — plus MockSoc-first validation and the unattended-loop
+safety gates. A premium tuning-strategy tier also exists (below). This skill stays at
 the IntonatoQICK package boundary.
 
 ## Core types
@@ -76,7 +75,7 @@ solve!(ptp; max_iter = 10)
   knots on the DAC grid.
 - Swap `MockQickSoc` → `PyQickSoc` for a real board; nothing else in the loop changes.
 - **Intonato ≥ v0.4:** the `R_tr` / `Q_meas` constructor kwargs are **removed** — trust-region
-  weighting belongs to the strategy (Intonatissimo's subproblem constructors take `R_tr`) and
+  weighting belongs to the strategy (the premium tier's subproblem constructors take `R_tr`) and
   task weighting to the whitening `W_task`; the chassis constructor takes neither.
 
 ## The tuning strategy is where public stops
@@ -88,8 +87,8 @@ Newton in the low-rank principal subspace of the model-cost Hessian, where the d
 supplies the directions/curvatures and the gradient is measured on the device by central finite
 differences along each direction. **Algorithmic convergence** (matching hardware measurements
 iteration-over-iteration) beyond that needs a concrete tuning strategy, which ships as the
-**entitlement-gated** `intonatissimo` tier — see
-the in-repo `intonatissimo` skill if you hold that entitlement. Without it, the public path is:
+**entitlement-gated** premium tier, which entitled users receive with its own usage
+guide. Without it, the public path is:
 drive the backend, roll the mock, validate the seam.
 
 ## Verification contract
