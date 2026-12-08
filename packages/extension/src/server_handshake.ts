@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, unlinkSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { homedir } from "node:os";
@@ -195,6 +195,70 @@ export function deleteHandshake(filePath?: string): void {
   } catch (err: any) {
     if (err?.code !== "ENOENT") throw err;
   }
+}
+
+// ── Restart marker (#1420) ──────────────────────────────────────────────────
+//
+// One engine runs per host and every window shares it. A restart deletes the
+// handshake and writes a new one only after the replacement engine is healthy, so
+// for several seconds NO handshake exists. A second window that activates in that
+// gap would read "absent", call the engine stale and cold-spawn a rival. The
+// restarting window therefore writes this marker beside the handshake first, and
+// adopt-or-spawn waits for the replacement handshake while the marker is fresh.
+//
+// The marker names its owner (pid) and has a TTL, so a window that crashes
+// mid-restart cannot hold other windows off forever.
+
+/** A marker older than this no longer counts (the restarter is presumed dead). */
+export const RESTART_MARKER_TTL_MS = 120_000;
+
+/** The restart marker for a handshake file: `<handshake>.restarting`. */
+export function restartMarkerPath(filePath?: string): string {
+  return `${filePath ?? handshakePath()}.restarting`;
+}
+
+/** Record that this process is restarting the engine. Call BEFORE the handshake is deleted. */
+export function writeRestartMarker(filePath?: string, pid: number = process.pid, now: number = Date.now()): void {
+  const p = restartMarkerPath(filePath);
+  mkdirSync(dirname(p), { recursive: true });
+  writeFileSync(p, JSON.stringify({ pid, at: now }), { mode: 0o600 });
+}
+
+/** Remove the marker. Removing an absent marker is a no-op. */
+export function clearRestartMarker(filePath?: string): void {
+  try {
+    unlinkSync(restartMarkerPath(filePath));
+  } catch (err: any) {
+    if (err?.code !== "ENOENT") throw err;
+  }
+}
+
+/** Is a restart under way? True only for a fresh marker whose owner process is alive. */
+export function restartInProgress(filePath?: string, now: number = Date.now()): boolean {
+  const p = restartMarkerPath(filePath);
+  let raw: string;
+  let mtimeMs: number;
+  try {
+    raw = readFileSync(p, "utf8");
+    mtimeMs = statSync(p).mtimeMs;
+  } catch {
+    return false;
+  }
+  if (now - mtimeMs > RESTART_MARKER_TTL_MS) return false;
+  let pid: unknown;
+  try {
+    pid = JSON.parse(raw)?.pid;
+  } catch {
+    return false;
+  }
+  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+  } catch (err: any) {
+    // EPERM: the process exists but belongs to another user — still alive.
+    return err?.code === "EPERM";
+  }
+  return true;
 }
 
 // ── Gate classifier ─────────────────────────────────────────────────────────
