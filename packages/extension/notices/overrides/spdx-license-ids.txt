@@ -1,0 +1,4 @@
+spdx-license-ids: Creative Commons Zero v1.0 Universal (CC0-1.0).
+The author, Shinnosuke Watanabe, dedicated this work to the public domain.
+No attribution is required. This notice is kept for completeness.
+License text: https://creativecommons.org/publicdomain/zero/1.0/legalcode

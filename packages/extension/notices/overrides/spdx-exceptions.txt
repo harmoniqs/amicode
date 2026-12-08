@@ -1,0 +1,7 @@
+spdx-exceptions: Copyright (c) 2010-2015 Linux Foundation and its Contributors.
+Licensed under the Creative Commons Attribution License 3.0 Unported (CC-BY-3.0).
+All other rights are expressly reserved.
+
+Attribution: the data in this package is by The Linux Foundation and the SPDX
+working groups (https://spdx.org). It is used unmodified.
+License text: https://creativecommons.org/licenses/by/3.0/legalcode

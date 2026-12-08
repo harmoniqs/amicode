@@ -1,19 +1,6 @@
-# Third-party licenses
-
-This extension bundles a compiled binary of **opencode**, vendored at
-`vendor/opencode/<platform>/opencode`. It is a fork maintained privately at
-`harmoniqs/opencode`, based on the upstream project
-[sst/opencode](https://github.com/sst/opencode). opencode is distributed under
-the MIT License, whose full text and copyright notice are reproduced below (the
-MIT License requires this notice to accompany all copies of the software).
-
----
-
-## opencode
-
 MIT License
 
-Copyright (c) 2025 opencode
+Copyright (c) 2024 SST
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -32,3 +19,4 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+

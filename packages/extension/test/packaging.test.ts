@@ -138,6 +138,16 @@ const REQUIRED = [
 // perennial "2 skip" false-green.
 const REQUIRE_VSIX = process.env.AMICODE_REQUIRE_VSIX === "1";
 describe.skipIf(!existsSync(VSIX) && !REQUIRE_VSIX)("packaged VSIX contains runtime assets", () => {
+  // #2111 — the notices file is generated from the real closure, not hand-kept.
+  it.skipIf(!existsSync(VSIX))("the packaged notices list bundled packages, Bun and the JavaScriptCore LGPL notice", () => {
+    const notices = execFileSync("unzip", ["-p", VSIX, "extension/THIRD_PARTY_LICENSES.md"], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+    expect(notices).toMatch(/^## \S+@\d.*$/m); // at least one npm package section
+    expect(notices).toContain("JavaScriptCore");
+    expect(notices).toContain("LGPL");
+    expect(notices).toContain("https://github.com/oven-sh/bun");
+    expect(notices).not.toMatch(/maintained privately/i);
+  });
+
   // #2112 — the leak rules over the BUILT package: the source-tree scan cannot see the
   // bundles `vsce package` adds after the build. Skips cleanly when no .vsix exists.
   it.skipIf(!existsSync(VSIX))("the packaged VSIX passes the leak scan (no entitled skill, no home path, no user@host, no map)", () => {

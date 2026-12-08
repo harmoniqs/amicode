@@ -1,0 +1,22 @@
+{
+  "@openauthjs/openauth": {
+    "license": "MIT",
+    "file": "openauthjs-openauth.txt",
+    "reason": "package.json declares none; upstream github.com/anomalyco/openauth LICENSE is MIT (checked 2026-12-08)"
+  },
+  "poe-oauth": {
+    "license": "MIT",
+    "file": "poe-oauth.txt",
+    "reason": "package.json declares none; upstream github.com/poe-platform/poe-code LICENSE is MIT (checked 2026-12-08)"
+  },
+  "spdx-exceptions": {
+    "license": "CC-BY-3.0",
+    "file": "spdx-exceptions.txt",
+    "reason": "package ships no license file; its package.json and upstream README (jslicense/spdx-exceptions.json) state CC-BY-3.0"
+  },
+  "spdx-license-ids": {
+    "license": "CC0-1.0",
+    "file": "spdx-license-ids.txt",
+    "reason": "package ships no license file; its package.json and upstream README (jslicense/spdx-license-ids) state CC0-1.0"
+  }
+}

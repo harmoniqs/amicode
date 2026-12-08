@@ -525,6 +525,7 @@
     }
   },
   "scripts": {
+    "vscode:prepublish": "node scripts/generate_notices.mjs",
     "build": "node esbuild.config.mjs",
     "watch": "node esbuild.config.mjs --watch",
     "typecheck": "tsc --noEmit",
