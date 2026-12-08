@@ -48,8 +48,12 @@ export const PLACEHOLDER_USERS = new Set(["user", "username", "you", "me", "name
 // user@host stamp: a bare host (`erlich`, `desktop-4f2`) or a local-network host
 // (`macbook.local`). An e-mail address or a git remote has a real domain
 // (`noreply@anthropic.com`, `git@github.com`) and does not match; an npm tag or a
-// version (`typescript@latest`, `react@18.2.0`) is exempt by name.
-const USER_AT_HOST_RE = /(?<![A-Za-z0-9._@/+-])[A-Za-z_](?:[A-Za-z0-9._-]{0,30}[A-Za-z0-9_])?@([A-Za-z][A-Za-z0-9-]{1,62}(?:\.(?:local|lan|home|internal|localdomain))?)(?![A-Za-z0-9.@-])/g;
+// version (`typescript@latest`, `react@18.2.0`) is exempt by name. The stamp must be a
+// whole token (start of line, space, quote, bracket or comma on both sides) and sit on
+// an ordinary line: a minified bundle line is thousands of characters of identifiers
+// and tables where `a@b` is noise, not a person (#2112: the built package is scanned).
+export const MAX_STAMP_LINE = 1000;
+const USER_AT_HOST_RE = /(?<=^|[\s"'`(\[<=:,])[A-Za-z_](?:[A-Za-z0-9._-]{0,30}[A-Za-z0-9_])?@([A-Za-z][A-Za-z0-9-]{1,62}(?:\.(?:local|lan|home|internal|localdomain))?)(?=$|[\s"'`)\]>,;])/g;
 export const NPM_TAGS = new Set(["latest", "next", "beta", "alpha", "canary", "rc", "dev", "nightly", "stable", "lts", "main", "master"]);
 
 /** Skill surfaces that never ship: the in-repo library is `public` only (#2112,
@@ -90,7 +94,7 @@ function genericHits(text) {
   for (const m of text.matchAll(HOME_PATH_RE)) {
     if (!PLACEHOLDER_USERS.has(m[1].toLowerCase())) out.push({ kind: "home-path", match: m[0] });
   }
-  for (const m of text.matchAll(USER_AT_HOST_RE)) {
+  if (text.length <= MAX_STAMP_LINE) for (const m of text.matchAll(USER_AT_HOST_RE)) {
     if (!NPM_TAGS.has(m[1].toLowerCase())) out.push({ kind: "user-at-host", match: m[0] });
   }
   return out;

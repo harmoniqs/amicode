@@ -121,6 +121,17 @@ describe("vsix leak gate — generic rules (#2112)", () => {
     expect(hits('"deployed_by": "a@erlich"')).not.toEqual([]);
   });
 
+  it("does not read a minified bundle line as a user@host stamp, but still reads a home path on it", () => {
+    const minified = "var a=" + JSON.stringify("x".repeat(1200)) + ',b="jane@desktop-4f2",c=1;';
+    expect(hits(minified)).toEqual([]);
+    expect(hits(minified + ' d="/home/jane/work"')).toEqual(["home-path"]);
+  });
+
+  it("needs the stamp to be a whole token, not the middle of an identifier", () => {
+    expect(hits("x=foo@bar+1")).toEqual([]);
+    expect(hits("by jane@desktop-4f2 today")).toHaveLength(1);
+  });
+
   it("an allowlist entry still permits exactly one named occurrence of a generic hit", () => {
     const allow = parseAllowlist('bin/dist/x.js | "/home/ci/work"  # reason\n');
     expect(scanContent("bin/dist/x.js", 'a = "/home/ci/work"\nb = "/home/jane/x"', allow)).toHaveLength(1);

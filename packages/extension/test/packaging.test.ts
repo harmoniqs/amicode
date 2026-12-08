@@ -143,9 +143,14 @@ describe.skipIf(!existsSync(VSIX) && !REQUIRE_VSIX)("packaged VSIX contains runt
   it.skipIf(!existsSync(VSIX))("the packaged VSIX passes the leak scan (no entitled skill, no home path, no user@host, no map)", () => {
     const { files, violations } = scanVsix(VSIX);
     expect(files.length, "the .vsix listed nothing").toBeGreaterThan(0);
-    // One short line per distinct finding (kind, file, matched text), so a failing run
-    // lists them all instead of a truncated object dump.
-    const summary = [...new Set(violations.map((v: { kind: string; file: string; match?: string }) => `${v.kind} ${v.file}${v.match ? ` [${v.match}]` : ""}`))];
+    // One short line per (kind, file): a count and the first matches, so a failing run
+    // lists every group instead of a truncated object dump.
+    const groups = new Map<string, string[]>();
+    for (const v of violations as Array<{ kind: string; file: string; match?: string }>) {
+      const key = `${v.kind} ${v.file}`;
+      groups.set(key, [...(groups.get(key) ?? []), v.match ?? ""]);
+    }
+    const summary = [...groups].map(([k, m]) => `${k} x${m.length} ${JSON.stringify(m.slice(0, 3))}`);
     expect(summary).toEqual([]);
   }, 240_000);
   it("the .vsix exists (hard requirement under AMICODE_REQUIRE_VSIX=1)", () => {
