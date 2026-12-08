@@ -49,7 +49,7 @@ export const PLACEHOLDER_USERS = new Set(["user", "username", "you", "me", "name
 // (`macbook.local`). An e-mail address or a git remote has a real domain
 // (`noreply@anthropic.com`, `git@github.com`) and does not match; an npm tag or a
 // version (`typescript@latest`, `react@18.2.0`) is exempt by name.
-const USER_AT_HOST_RE = /(?<![A-Za-z0-9._@/+-])[A-Za-z_][A-Za-z0-9._-]{0,31}@([A-Za-z][A-Za-z0-9-]{1,62}(?:\.(?:local|lan|home|internal|localdomain))?)(?![A-Za-z0-9.@-])/g;
+const USER_AT_HOST_RE = /(?<![A-Za-z0-9._@/+-])[A-Za-z_](?:[A-Za-z0-9._-]{0,30}[A-Za-z0-9_])?@([A-Za-z][A-Za-z0-9-]{1,62}(?:\.(?:local|lan|home|internal|localdomain))?)(?![A-Za-z0-9.@-])/g;
 export const NPM_TAGS = new Set(["latest", "next", "beta", "alpha", "canary", "rc", "dev", "nightly", "stable", "lts", "main", "master"]);
 
 /** Skill surfaces that never ship: the in-repo library is `public` only (#2112,
@@ -69,6 +69,19 @@ export function skillSurfaceViolation(file, content) {
     if (m && !SHIPPED_SKILL_SURFACES.has(m[1])) return { file, kind: "non-public-skill" };
   }
   return undefined;
+}
+
+/** Does `text` contain the named machine string? A name that starts or ends with a
+ *  letter, digit or underscore matches as a WHOLE WORD: `erlich` is a host name,
+ *  but it is also a substring of ordinary German words in the bundled language
+ *  files (#2112 — the built package is scanned now). A name that starts or ends
+ *  with punctuation (`"armonissima"`, `/home/aaron`'s slash) keeps plain matching
+ *  on that side. */
+function hasNamed(text, name) {
+  const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const head = /^[A-Za-z0-9_]/.test(name) ? "(?<![A-Za-z0-9_])" : "";
+  const tail = /[A-Za-z0-9_]$/.test(name) ? "(?![A-Za-z0-9_])" : "";
+  return new RegExp(head + esc + tail).test(text);
 }
 
 /** Generic hits on one line: [{ kind, match }]. */
@@ -110,7 +123,7 @@ export function scanContent(file, content, allow = []) {
   const needles = allow.filter((a) => a.file === file).map((a) => a.needle);
   return content.split("\n").flatMap((text, i) => {
     if (needles.some((n) => text.includes(n))) return [];
-    const named = MACHINE_STRINGS.filter((m) => text.includes(m));
+    const named = MACHINE_STRINGS.filter((m) => hasNamed(text, m));
     // A generic hit that overlaps a named machine string is the same finding.
     const generic = genericHits(text).filter((g) => !named.some((m) => g.match.includes(m) || m.includes(g.match)));
     return [

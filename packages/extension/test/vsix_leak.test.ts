@@ -109,6 +109,18 @@ describe("vsix leak gate — generic rules (#2112)", () => {
     expect(hits("dep = react@18.2.0")).toEqual([]);
   });
 
+  it("matches a named machine string as a whole word (erlich is not ehrlich-like text)", () => {
+    expect(hits('x = "erlich"')).toHaveLength(1);
+    expect(hits('x = "unveränderlich und verlässlicherlichkeit"')).toEqual([]);
+    expect(hits("host erlich.local")).toHaveLength(1);
+  });
+
+  it("does not take text such as c-format-@nick or @code{} as a user@host stamp", () => {
+    expect(hits("insert c-format-@nick here")).toEqual([]);
+    expect(hits("texinfo-insert-@code and @example")).toEqual([]);
+    expect(hits('"deployed_by": "a@erlich"')).not.toEqual([]);
+  });
+
   it("an allowlist entry still permits exactly one named occurrence of a generic hit", () => {
     const allow = parseAllowlist('bin/dist/x.js | "/home/ci/work"  # reason\n');
     expect(scanContent("bin/dist/x.js", 'a = "/home/ci/work"\nb = "/home/jane/x"', allow)).toHaveLength(1);

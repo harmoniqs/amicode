@@ -143,7 +143,10 @@ describe.skipIf(!existsSync(VSIX) && !REQUIRE_VSIX)("packaged VSIX contains runt
   it.skipIf(!existsSync(VSIX))("the packaged VSIX passes the leak scan (no entitled skill, no home path, no user@host, no map)", () => {
     const { files, violations } = scanVsix(VSIX);
     expect(files.length, "the .vsix listed nothing").toBeGreaterThan(0);
-    expect(violations).toEqual([]);
+    // One short line per distinct finding (kind, file, matched text), so a failing run
+    // lists them all instead of a truncated object dump.
+    const summary = [...new Set(violations.map((v: { kind: string; file: string; match?: string }) => `${v.kind} ${v.file}${v.match ? ` [${v.match}]` : ""}`))];
+    expect(summary).toEqual([]);
   }, 240_000);
   it("the .vsix exists (hard requirement under AMICODE_REQUIRE_VSIX=1)", () => {
     expect(existsSync(VSIX), `no ${VSIX} — run: pnpm --filter amicode package`).toBe(true);
