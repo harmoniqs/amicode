@@ -17,7 +17,7 @@
 //     scripts/vsix_leak_allowlist.txt — the visible-debt list, one line per
 //     occurrence. Binary files (NUL in the first 8 KiB) are not scanned.
 //
-// Usage: node scripts/vsix_leak_scan.mjs [--ext-dir <packages/extension>]
+// Usage: node scripts/vsix_leak_scan.mjs [--ext-dir <packages/extension>] [--vsix <file.vsix>]
 // Exit 0 clean, 1 on any violation (each printed with its file + line).
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -140,9 +140,43 @@ export function scanShipped(extDir = PKG_ROOT, opts = {}) {
   return { files, violations: [...pathViolations, ...contentViolations] };
 }
 
+/** #2112 — the same rules over the BUILT package. `entries` are the files inside
+ *  the .vsix (`name` relative to the zip root, e.g. `extension/bin/dist/amico.js`;
+ *  `buf` the bytes). The `extension/` prefix is stripped so paths match the
+ *  allowlist and the source-tree scan. Binary entries (NUL in the first 8 KiB) are
+ *  not scanned. The source-tree scan cannot see the bundles `vsce package` adds
+ *  after the build; this one can. */
+export function scanVsixEntries(entries, allow = []) {
+  const violations = [];
+  for (const { name, buf } of entries) {
+    const file = name.replace(/^extension\//, "");
+    if (file.endsWith(".map")) violations.push({ file, kind: "source-map" });
+    if (FORBIDDEN_FILES.includes(file)) violations.push({ file, kind: "provenance-record" });
+    if (buf.subarray(0, 8192).includes(0)) continue;
+    const text = buf.toString("utf8");
+    const skill = skillSurfaceViolation(file, text);
+    if (skill) violations.push(skill);
+    violations.push(...scanContent(file, text, allow));
+  }
+  return violations;
+}
+
+/** Read every file out of a .vsix with `unzip` and scan it (scanVsixEntries). */
+export function scanVsix(vsixPath, opts = {}) {
+  const names = execFileSync("unzip", ["-Z1", vsixPath], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
+    .split("\n").map((l) => l.trim()).filter((l) => l !== "" && !l.endsWith("/"));
+  const allowlistPath = opts.allowlistPath ?? ALLOWLIST;
+  const allow = existsSync(allowlistPath) ? parseAllowlist(readFileSync(allowlistPath, "utf8")) : [];
+  const entries = names.map((name) => ({
+    name,
+    buf: execFileSync("unzip", ["-p", vsixPath, name], { maxBuffer: 512 * 1024 * 1024 }),
+  }));
+  return { files: names, violations: scanVsixEntries(entries, allow) };
+}
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const i = process.argv.indexOf("--ext-dir");
-  const result = scanShipped(i > 0 ? process.argv[i + 1] : PKG_ROOT);
+  const v = process.argv.indexOf("--vsix");
+  const result = v > 0 ? scanVsix(process.argv[v + 1]) : scanShipped(i > 0 ? process.argv[i + 1] : PKG_ROOT);
   for (const v of result.violations) console.error(`LEAK ${v.kind}: ${v.file}${v.line ? `:${v.line} [${v.match}] ${v.text}` : ""}`);
   console.log(`vsix leak scan: ${result.files.length} files, ${result.violations.length} violation(s)`);
   process.exit(result.violations.length === 0 ? 0 : 1);

@@ -7,7 +7,7 @@ import { describe, it, expect } from "vitest";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { listShippedFiles, scanShipped, scanContent, parseAllowlist, skillSurfaceViolation } from "../scripts/vsix_leak_scan.mjs";
+import { listShippedFiles, scanShipped, scanContent, parseAllowlist, skillSurfaceViolation, scanVsixEntries } from "../scripts/vsix_leak_scan.mjs";
 
 const EXT = join(__dirname, "..");
 
@@ -149,5 +149,33 @@ describe("vsix leak gate — skills and runbooks (#2112)", () => {
     const toml = readFileSync(join(EXT, "demo", "run", "run.toml"), "utf8");
     expect(toml).not.toMatch(/\/Users\/|\/home\/|[A-Za-z]:[\/]/);
     expect(toml).toMatch(/^script_path = "templates\/solve_template\.jl"$/m);
+  });
+});
+
+describe("vsix leak gate — over the built package (#2112)", () => {
+  const entry = (name: string, text: string) => ({ name, buf: Buffer.from(text) });
+
+  it("scans entries of the packaged zip with the same rules, stripping the extension/ prefix", () => {
+    const v = scanVsixEntries([
+      entry("extension/dist/extension.js", 'const root = "/home/jane/work";'),
+      entry("extension/dist/app/deploy.json", '{"deployed_by": "jane@desktop-4f2"}'),
+      entry("extension/skills/x/SKILL.md", "---\nname: x\nsurface: entitled\nentitlement: issimo\n---\n"),
+      entry("extension/bin/dist/amico.js.map", "{}"),
+      entry("extension/agents/.deploy-receipt.json", "{}"),
+    ]);
+    expect(v.map((x) => x.kind).sort()).toEqual(["home-path", "non-public-skill", "provenance-record", "source-map", "user-at-host"]);
+  });
+
+  it("skips binary entries, honours the allowlist, and passes a clean package", () => {
+    const allow = parseAllowlist('dist/extension.js | "/home/ci/work"  # reason\n');
+    const v = scanVsixEntries(
+      [
+        { name: "extension/vendor/opencode/linux-x64/opencode", buf: Buffer.concat([Buffer.from("/home/jane/x"), Buffer.from([0]), Buffer.from("x")]) },
+        entry("extension/dist/extension.js", 'a = "/home/ci/work"'),
+        entry("extension/README.md", "Use ~/.amico. Mail noreply@anthropic.com."),
+      ],
+      allow,
+    );
+    expect(v).toEqual([]);
   });
 });

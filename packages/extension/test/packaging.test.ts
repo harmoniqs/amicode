@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { scanVsix } from "../scripts/vsix_leak_scan.mjs";
 
 const VSIX = join(__dirname, "..", "amicode.vsix");
 const APP_BUNDLE_DIALOG = join(__dirname, "..", "..", "app-bundle", "overlay", "packages", "app", "src", "components", "dialog-connect-provider.tsx");
@@ -137,6 +138,13 @@ const REQUIRED = [
 // perennial "2 skip" false-green.
 const REQUIRE_VSIX = process.env.AMICODE_REQUIRE_VSIX === "1";
 describe.skipIf(!existsSync(VSIX) && !REQUIRE_VSIX)("packaged VSIX contains runtime assets", () => {
+  // #2112 — the leak rules over the BUILT package: the source-tree scan cannot see the
+  // bundles `vsce package` adds after the build. Skips cleanly when no .vsix exists.
+  it.skipIf(!existsSync(VSIX))("the packaged VSIX passes the leak scan (no entitled skill, no home path, no user@host, no map)", () => {
+    const { files, violations } = scanVsix(VSIX);
+    expect(files.length, "the .vsix listed nothing").toBeGreaterThan(0);
+    expect(violations).toEqual([]);
+  }, 240_000);
   it("the .vsix exists (hard requirement under AMICODE_REQUIRE_VSIX=1)", () => {
     expect(existsSync(VSIX), `no ${VSIX} — run: pnpm --filter amicode package`).toBe(true);
   });
