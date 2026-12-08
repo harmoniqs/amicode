@@ -1,5 +1,6 @@
 import {
   readHandshake,
+  restartInProgress,
   classifyGate,
   PROTOCOL_VERSION,
   type GateInputs,
@@ -51,9 +52,19 @@ export interface AdoptOrSpawnDeps {
    *  When set, the no-handshake path polls for the handshake to appear on a
    *  bounded budget (ms) before falling back to cold-spawn. */
   hubPollBudgetMs?: number;
+  // ── Restart guard (#1420) ──
+  /** How long (ms) the no-handshake path waits for another window's restart to
+   *  write its replacement handshake. Default RESTART_POLL_BUDGET_MS. */
+  restartPollBudgetMs?: number;
+  /** Poll interval (ms) while waiting for that handshake. Default 250. */
+  restartPollIntervalMs?: number;
   /** Optional log sink for adoption diagnostics. */
   log?: (line: string) => void;
 }
+
+/** Default wait for a restart that another window is running (#1420). The engine's
+ *  own health wait is ~30 s, so 45 s covers a normal restart with margin. */
+export const RESTART_POLL_BUDGET_MS = 45_000;
 
 export type AdoptOrSpawnOutcome =
   | "adopted"
@@ -94,6 +105,29 @@ export async function adoptOrSpawn(
   // No handshake or invalid → cold-spawn (fresh install) — but first check for
   // a reboot-race (#1576) or an ORPHANED survivor (#1178).
   if (hs.status === "absent" || hs.status === "invalid") {
+    // ── Restart guard (#1420): another window is restarting the shared engine
+    //    and its replacement handshake is not written yet. Wait for it; never
+    //    cold-spawn a rival whose port clean-up would kill the engine that
+    //    restart is bringing up.
+    if (restartInProgress(handshakePath)) {
+      const budget = deps.restartPollBudgetMs ?? RESTART_POLL_BUDGET_MS;
+      const interval = deps.restartPollIntervalMs ?? 250;
+      deps.log?.(`[adopt] restart in progress in another window: waiting up to ${budget}ms for the new handshake`);
+      const deadline = Date.now() + budget;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, interval));
+        const retry = readHandshake(handshakePath);
+        if (retry.status === "ok") {
+          deps.log?.(`[adopt] restart finished: new handshake appeared — proceeding to adopt`);
+          return adoptFromRecord(retry.record, deps);
+        }
+        if (!restartInProgress(handshakePath)) break; // the restarter finished or gave up
+      }
+      // The marker may clear just after the handshake lands: look once more.
+      const last = readHandshake(handshakePath);
+      if (last.status === "ok") return adoptFromRecord(last.record, deps);
+      deps.log?.(`[adopt] restart guard ended with no handshake — falling through to cold-spawn`);
+    }
     // ── Reboot-race guard (#1576): on a role=server machine, the hub may still
     //    be starting (~30s health-wait). Poll for the handshake to appear on a
     //    bounded budget before any cold-spawn fallback — never spawn a rival and
@@ -822,6 +856,32 @@ export interface RestartEngineDeps {
   stopServer: () => Promise<void>;
   deleteHandshake: () => void;
   coldSpawn: () => Promise<void>;
+}
+
+/** What the window that OWNS its engine does to restart it (#1420). */
+export interface RestartOwnedEngineDeps {
+  markRestart: () => void;
+  clearRestart: () => void;
+  stop: () => Promise<void>;
+  deleteHandshake: () => void;
+  start: () => Promise<void>;
+}
+
+/**
+ * Stop, delete the handshake, start a fresh engine — with the restart marker held
+ * for the whole span, so another window's adopt-or-spawn waits for the new
+ * handshake instead of cold-spawning a rival (#1420). The marker is cleared in a
+ * finally: a failed stop or start must not hold other windows off.
+ */
+export async function restartOwnedEngine(deps: RestartOwnedEngineDeps): Promise<void> {
+  deps.markRestart();
+  try {
+    await deps.stop();
+    deps.deleteHandshake();
+    await deps.start();
+  } finally {
+    deps.clearRestart();
+  }
 }
 
 export async function restartEngine(deps: RestartEngineDeps): Promise<void> {
