@@ -424,7 +424,6 @@ describe("#992 the deploy manifest", () => {
       dirty: false,
       overrideReason: null,
       builtAt: "2026-09-10T15:06:00.000Z",
-      deployedBy: "aaron@erlich",
     })
     expect(m).toEqual({
       commit: HEAD,
@@ -432,8 +431,27 @@ describe("#992 the deploy manifest", () => {
       dirty: false,
       override_reason: null,
       built_at: "2026-09-10T15:06:00.000Z",
-      deployed_by: "aaron@erlich",
     })
+  })
+
+  // #2112: the manifest ships in the VSIX (dist/app/deploy.json), and anything in the
+  // VSIX is public. It must not carry the builder's user name or host name.
+  test("carries no builder identity (no deployed_by, no user@host value)", () => {
+    const m = buildDeployManifest({
+      commit: HEAD,
+      branch: "main",
+      dirty: false,
+      overrideReason: null,
+      builtAt: "2026-09-10T15:06:00.000Z",
+      deployedBy: "aaron@erlich", // a stale caller still passing it must not leak it
+    } as Parameters<typeof buildDeployManifest>[0])
+    expect(m).not.toHaveProperty("deployed_by")
+    expect(JSON.stringify(m)).not.toMatch(/aaron|erlich|@/)
+  })
+
+  test("the app-bundle build reads neither the user name nor the host name", () => {
+    const src = readFileSync(join(__dirname, "..", "scripts", "build_app_bundle.mjs"), "utf8")
+    expect(src).not.toMatch(/userInfo|hostname\(|deployedBy/)
   })
 
   test("an undefined override_reason serializes as null, not undefined", () => {
@@ -443,7 +461,6 @@ describe("#992 the deploy manifest", () => {
       dirty: true,
       overrideReason: undefined,
       builtAt: "2026-09-10T15:06:00.000Z",
-      deployedBy: "aaron@erlich",
     })
     expect(m.override_reason).toBeNull()
     expect(JSON.parse(JSON.stringify(m))).toHaveProperty("override_reason", null)

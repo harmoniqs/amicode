@@ -34,4 +34,40 @@ describe("stageDemoRun", () => {
     expect(readlinkSync(join(runsRoot, "latest"))).toBe(runId); // the watcher will follow this
     expect(readFileSync(join(runsRoot, "index"), "utf8")).toContain(runId); // appended to the index
   });
+
+  // #2112: the bundled run.toml ships in the VSIX, so it names the template and the
+  // Julia project RELATIVE to the extension. Staging resolves them for this machine.
+  it("resolves a relative script_path and julia project against the extension dir", () => {
+    const demo = fakeDemo();
+    writeFileSync(
+      join(demo, "run.toml"),
+      `schema_version = "1"
+run_id = "rDEMO"
+script_path = "templates/solve_template.jl"
+lab = "default"
+lab_id = "default"
+created_at = "2026-06-17T00:00:00Z"
+orchestrator_version = "0.1.0"
+[julia]
+binary = "julia"
+project = "julia"
+`,
+    );
+    const runsRoot = mkdtempSync(join(tmpdir(), "runs-"));
+    const ext = mkdtempSync(join(tmpdir(), "ext-"));
+    const runDir = stageDemoRun(demo, runsRoot, ext);
+    const m = parse(readFileSync(join(runDir, "run.toml"), "utf8")) as { script_path: string; julia: { project: string } };
+    expect(m.script_path).toBe(join(ext, "templates", "solve_template.jl"));
+    expect(m.julia.project).toBe(join(ext, "julia"));
+  });
+
+  it("leaves an absolute path alone, and a call without an extension dir unchanged", () => {
+    const demo = fakeDemo(); // script_path = "/demo.jl"
+    const runsRoot = mkdtempSync(join(tmpdir(), "runs-"));
+    const ext = mkdtempSync(join(tmpdir(), "ext-"));
+    const withExt = parse(readFileSync(join(stageDemoRun(demo, runsRoot, ext), "run.toml"), "utf8")) as { script_path: string };
+    expect(withExt.script_path).toBe("/demo.jl");
+    const without = parse(readFileSync(join(stageDemoRun(demo, runsRoot), "run.toml"), "utf8")) as { script_path: string };
+    expect(without.script_path).toBe("/demo.jl");
+  });
 });

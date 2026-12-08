@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { scanVsix } from "../scripts/vsix_leak_scan.mjs";
 
 const VSIX = join(__dirname, "..", "amicode.vsix");
 const APP_BUNDLE_DIALOG = join(__dirname, "..", "..", "app-bundle", "overlay", "packages", "app", "src", "components", "dialog-connect-provider.tsx");
@@ -137,6 +138,21 @@ const REQUIRED = [
 // perennial "2 skip" false-green.
 const REQUIRE_VSIX = process.env.AMICODE_REQUIRE_VSIX === "1";
 describe.skipIf(!existsSync(VSIX) && !REQUIRE_VSIX)("packaged VSIX contains runtime assets", () => {
+  // #2112 — the leak rules over the BUILT package: the source-tree scan cannot see the
+  // bundles `vsce package` adds after the build. Skips cleanly when no .vsix exists.
+  it.skipIf(!existsSync(VSIX))("the packaged VSIX passes the leak scan (no entitled skill, no home path, no user@host, no map)", () => {
+    const { files, violations } = scanVsix(VSIX);
+    expect(files.length, "the .vsix listed nothing").toBeGreaterThan(0);
+    // One short line per (kind, file): a count and the first matches, so a failing run
+    // lists every group instead of a truncated object dump.
+    const groups = new Map<string, string[]>();
+    for (const v of violations as Array<{ kind: string; file: string; match?: string }>) {
+      const key = `${v.kind} ${v.file}`;
+      groups.set(key, [...(groups.get(key) ?? []), v.match ?? ""]);
+    }
+    const summary = [...groups].map(([k, m]) => `${k} x${m.length} ${JSON.stringify(m.slice(0, 3))}`);
+    expect(summary).toEqual([]);
+  }, 240_000);
   it("the .vsix exists (hard requirement under AMICODE_REQUIRE_VSIX=1)", () => {
     expect(existsSync(VSIX), `no ${VSIX} — run: pnpm --filter amicode package`).toBe(true);
   });
@@ -179,23 +195,20 @@ describe.skipIf(!existsSync(VSIX) && !REQUIRE_VSIX)("packaged VSIX contains runt
 // §A1 / ADR-0011, amicode#614 — re-homed from the vendored bundle to the in-repo
 // dir). The public/private boundary is now the REPO boundary; these tests red if
 // an internal-surfaced skill ever lands in the shipped library, at source rather
-// than at extract. The shipped library admits the two shipping tiers — public
-// (loads for all) and entitled (stages only for entitled sessions; must carry a
-// non-empty entitlement code) — and still hard-refuses `internal`.
+// than at extract. #2112: the shipped library admits ONE tier, public. Entitled
+// content is served, never shipped (anything in the VSIX is public). Internal
+// content lives in the vault. The entitled-tier machinery stays in the code and
+// is pinned by fixture skills, not by shipped ones.
 const SKILLS_DIR = join(__dirname, "..", "skills");
 describe("in-repo skill library — repo-boundary leak guard (ADR-0003 as amended by ADR-0011)", () => {
-  it("every shipped SKILL.md carries surface: public or entitled (entitled needs its entitlement code) — the library never ships internal (AC4)", () => {
+  it("every shipped SKILL.md carries surface: public — the library never ships entitled or internal (AC4, #2112)", () => {
     const offenders: string[] = [];
     for (const name of readdirSync(SKILLS_DIR)) {
       const p = join(SKILLS_DIR, name, "SKILL.md");
       if (!existsSync(p)) continue;
       const m = readFileSync(p, "utf8").match(/^---\n([\s\S]*?)\n---/);
       const surface = m?.[1].match(/^surface:\s*(\S+)/m)?.[1];
-      // raw-value capture + quote-strip: `entitlement: ""` must read as EMPTY
-      // (the resolver refuses it at runtime; the guard must agree)
-      const entitlement = m?.[1].match(/^entitlement:\s*(.*)$/m)?.[1]?.trim().replace(/^["']|["']$/g, "").trim();
-      const ok = surface === "public" || (surface === "entitled" && !!entitlement);
-      if (!ok) offenders.push(`${name} (surface=${surface ?? "MISSING"}${surface === "entitled" ? ", entitlement MISSING" : ""})`);
+      if (surface !== "public") offenders.push(`${name} (surface=${surface ?? "MISSING"})`);
     }
     expect(offenders, `non-shippable skills in the shipped library: ${offenders.join(", ")}`).toEqual([]);
   });

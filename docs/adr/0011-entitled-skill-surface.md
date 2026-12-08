@@ -124,3 +124,20 @@ change outside this repository). The decision (amicode#2147):
 Why: the entitled tier was safe to possess, but it still named private packages in a public
 tree. A package name is enough to leak product structure. The mechanical lint is the
 backstop, because the per-line review test is a human check.
+
+**Amendment (2026-12-08): the shipped library is public only; the leak scan is generic.**
+Anything in the VSIX is public: anyone can unzip it. An entitled skill that ships is
+therefore readable by everyone, and ADR-0007 says high-value method content is served,
+never shipped. So the VSIX now carries `surface: public` skills only (amicode#2112).
+
+- `scripts/vsix_leak_scan.mjs` fails on any `skills/*/SKILL.md` whose surface is not
+  `public`. `test/packaging.test.ts` pins the same rule at source.
+- The scan fails on any absolute home-directory path and any `user@host` stamp, not only
+  on a fixed list of names. A placeholder user (`/home/user/`) is exempt. An exact
+  occurrence can still go into `scripts/vsix_leak_allowlist.txt` as visible debt.
+- The deploy record (`dist/app/deploy.json`) no longer carries the builder's user name or
+  host name. The bundled demo run names its template and Julia project relative to the
+  extension. The internal runbooks (`TESTING.md`, `RUNBOOK.md`, `FLEET_BETA.md`,
+  `DEMO_CHECKLIST.md`) are excluded by `.vscodeignore`.
+- Serving entitled skills over the proprietary channel is tracked by amicode#907 and is
+  not part of this change. The entitlement model is unchanged.
