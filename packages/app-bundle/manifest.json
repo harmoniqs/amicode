@@ -500,7 +500,7 @@
     "packages/opencode/test/session/message-v2.test.ts": "90fbd916cea08ddb1de066dccf2677490b547afc5805aa36e55683b28fbb079f",
     "packages/opencode/test/session/mutation.test.ts": "ccb82b6858ac097d2af09a94497d05f6a0ff843b928a69e763fdb510905a10cd",
     "packages/opencode/test/session/processor-effect.test.ts": "51ebe1cb9b7b0e1d249472367491a1306b5add24ca8b04d5dc15b2b2fa1f1b56",
-    "packages/opencode/test/session/prompt.test.ts": "298c4d59c276bd3be14a9fb66dcd38f243ae8e9278be3bed0a4f1aac37d7e442",
+    "packages/opencode/test/session/prompt.test.ts": "63138db8ed2d02bcd7e29658e2ea83614425db32d47f6a482637d6209f87584b",
     "packages/opencode/test/session/prose-guard.test.ts": "7239a758cbf27df4c3879fa9ee0374964559c1461773c2f5a85196f64632e6c4",
     "packages/opencode/test/session/receipt-privacy.test.ts": "6c8777edc280a061fec1a4d16e2504aec18bdf9cd6dd2cedc7a09ef8fc6c2ca0",
     "packages/opencode/test/session/retry.test.ts": "e5ffae61aecc76c089ef47b9bda509637331839e454ecbaad99b36287b79b1e5",
@@ -1128,7 +1128,7 @@
     "packages/ui/src/v2/components/text-shimmer-v2.tsx"
   ],
   "exceptions": [],
-  "extracted_at": "2026-12-07T17:05:38.636Z",
+  "extracted_at": "2026-12-08T18:55:19.889Z",
   "per_package": {
     "packages/app": {
       "A": 330,
