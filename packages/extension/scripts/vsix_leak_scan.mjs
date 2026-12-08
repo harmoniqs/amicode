@@ -20,7 +20,8 @@
 // Usage: node scripts/vsix_leak_scan.mjs [--ext-dir <packages/extension>] [--vsix <file.vsix>]
 // Exit 0 clean, 1 on any violation (each printed with its file + line).
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -161,18 +162,31 @@ export function scanVsixEntries(entries, allow = []) {
   return violations;
 }
 
-/** Read every file out of a .vsix with `unzip` and scan it (scanVsixEntries). */
+/** Extract a .vsix with `unzip` into a fresh temp dir and scan every file in it
+ *  (scanVsixEntries). Extracting (not `unzip -p <name>`) keeps names such as
+ *  `[Content_Types].xml` from being read as glob patterns. */
 export function scanVsix(vsixPath, opts = {}) {
-  const names = execFileSync("unzip", ["-Z1", vsixPath], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
-    .split("\n").map((l) => l.trim()).filter((l) => l !== "" && !l.endsWith("/"));
-  const allowlistPath = opts.allowlistPath ?? ALLOWLIST;
-  const allow = existsSync(allowlistPath) ? parseAllowlist(readFileSync(allowlistPath, "utf8")) : [];
-  const entries = names.map((name) => ({
-    name,
-    buf: execFileSync("unzip", ["-p", vsixPath, name], { maxBuffer: 512 * 1024 * 1024 }),
-  }));
-  return { files: names, violations: scanVsixEntries(entries, allow) };
+  const tmp = mkdtempSync(join(tmpdir(), "vsix-leak-"));
+  try {
+    execFileSync("unzip", ["-q", "-o", vsixPath, "-d", tmp], { maxBuffer: 64 * 1024 * 1024 });
+    const names = [];
+    const walk = (rel) => {
+      for (const ent of readdirSync(join(tmp, rel), { withFileTypes: true })) {
+        const next = rel === "" ? ent.name : `${rel}/${ent.name}`;
+        if (ent.isDirectory()) walk(next);
+        else if (ent.isFile()) names.push(next);
+      }
+    };
+    walk("");
+    const allowlistPath = opts.allowlistPath ?? ALLOWLIST;
+    const allow = existsSync(allowlistPath) ? parseAllowlist(readFileSync(allowlistPath, "utf8")) : [];
+    const entries = names.map((name) => ({ name, buf: readFileSync(join(tmp, name)) }));
+    return { files: names, violations: scanVsixEntries(entries, allow) };
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 }
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const i = process.argv.indexOf("--ext-dir");
   const v = process.argv.indexOf("--vsix");
