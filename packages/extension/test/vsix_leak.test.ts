@@ -163,7 +163,9 @@ describe("vsix leak gate — skills and runbooks (#2112)", () => {
     for (const f of ["TESTING.md", "RUNBOOK.md", "FLEET_BETA.md", "DEMO_CHECKLIST.md"]) {
       expect(files, f).not.toContain(f);
     }
-    for (const f of ["DISTILLER.md", "CONTRACT.md", "AGENTS.md", "THIRD_PARTY_LICENSES.md", "README.md"]) {
+    // THIRD_PARTY_LICENSES.md is generated at package time (#2111): it is absent from the source tree.
+    // test/packaging.test.ts checks it inside the built VSIX.
+    for (const f of ["DISTILLER.md", "CONTRACT.md", "AGENTS.md", "README.md"]) {
       expect(files, f).toContain(f);
     }
   }, 60_000);

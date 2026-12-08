@@ -51,3 +51,5 @@ TESTING.md
 RUNBOOK.md
 FLEET_BETA.md
 DEMO_CHECKLIST.md
+# #2111: inputs of scripts/generate_notices.mjs; the generated THIRD_PARTY_LICENSES.md ships, these do not.
+notices/**

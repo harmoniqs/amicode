@@ -3,3 +3,6 @@ dev/pulseplot_harness/main.js
 scripts/benchmark/out/
 scripts/benchmark/traces/
 dist.marketplace-backup/
+
+# #2111: generated at package time by scripts/generate_notices.mjs
+THIRD_PARTY_LICENSES.md
