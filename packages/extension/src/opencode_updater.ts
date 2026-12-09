@@ -239,7 +239,10 @@ export async function adoptRelease(opts: AdoptOptions): Promise<AdoptResult> {
   // Stage 2 — extract into a staging dir on the same fs.
   mkdirSync(path.join(root, "versions"), { recursive: true });
   const versionDir = path.join(root, "versions", opts.candidate.version);
-  if (existsSync(versionDir)) rmSync(versionDir, { recursive: true, force: true });
+  // #2012: versionDir is NOT removed here. `current` may point at it, so deleting it
+  // before the gate passes leaves a window that starts the engine with no binary,
+  // and a second adopter of the same version would race this delete. The swap in
+  // stage 5 (placeVersionDir) decides what to do with an existing directory.
   const stage = mkdtempSync(path.join(root, "versions", `.stage-`));
   try {
     const archive = path.join(stage, opts.candidate.assetName);
@@ -306,7 +309,7 @@ export async function adoptRelease(opts: AdoptOptions): Promise<AdoptResult> {
 
     // Stage 5 — atomic adopt: rename staged dir into versions/<v>, swap the
     // symlink (symlink to temp name + rename over the old link = atomic).
-    renameSync(stage, versionDir);
+    placeVersionDir(stage, versionDir, opts.candidate.version, log);
     const linkTmp = path.join(root, `.current-${randomBytes(4).toString("hex")}`);
     symlinkSync(path.join("versions", opts.candidate.version), linkTmp);
     renameSync(linkTmp, path.join(root, "current"));
@@ -319,6 +322,47 @@ export async function adoptRelease(opts: AdoptOptions): Promise<AdoptResult> {
   } finally {
     rmSync(stage, { recursive: true, force: true }); // no-op after successful rename
   }
+}
+
+/** Does <dir>/opencode run and print `version`? */
+function versionWorks(dir: string, version: string): boolean {
+  const bin = path.join(dir, "opencode");
+  if (!existsSync(bin)) return false;
+  const r = spawnSync(bin, ["--version"], { encoding: "utf8", timeout: 10_000 });
+  return r.status === 0 && r.stdout.trim().includes(version);
+}
+
+/**
+ * Put the staged dir at versions/<v> (#2012). Another adopter of the same version
+ * (a second window, or the boot race) may have installed it while this gate ran;
+ * renaming a dir onto a non-empty dir fails with ENOTEMPTY. A directory that
+ * already holds a working binary for this version is kept (the caller discards the
+ * stage). A damaged one is replaced. A second lost race is an error.
+ */
+function placeVersionDir(
+  stage: string,
+  versionDir: string,
+  version: string,
+  log: { appendLine(line: string): void },
+): void {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (existsSync(versionDir)) {
+      if (versionWorks(versionDir, version)) {
+        log.appendLine(`[updater] versions/${version} is already installed and works — keeping it`);
+        return;
+      }
+      rmSync(versionDir, { recursive: true, force: true });
+    }
+    try {
+      renameSync(stage, versionDir);
+      return;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code !== "ENOTEMPTY" && code !== "EEXIST") throw e;
+    }
+  }
+  if (versionWorks(versionDir, version)) return;
+  throw new Error(`versions/${version} keeps changing while it is adopted: another process is writing it`);
 }
 
 function findBinary(dir: string): string | undefined {
